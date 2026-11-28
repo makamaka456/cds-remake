@@ -1,0 +1,30 @@
+{
+ "pc_globs": [
+  "CdsHelper.Game/**/*.cs",
+  "CdsHelper.Support/**/*.cs"
+ ],
+ "android_dir": "CostaDelSol.Android",
+ "forks": [
+  [
+   "CdsHelper.Game/UI/Views/WorldMapWindow.cs",
+   "CostaDelSol.Android/Map/WorldMapWindow*.cs"
+  ],
+  [
+   "CdsHelper.Game/UI/Rendering/WorldMapHost.cs",
+   "CostaDelSol.Android/Map/WorldMapHost.cs"
+  ],
+  [
+   "CdsHelper.Game/UI/Views/CityPicView.cs",
+   "CostaDelSol.Android/Town/CityPicView.cs"
+  ],
+  [
+   "CdsHelper.Game/UI/Views/EventAnimationPopup.cs",
+   "CostaDelSol.Android/Map/EventAnimationPopup.cs"
+  ]
+ ],
+ "shim_globs": [
+  "CostaDelSol.Android/Wpf/*.cs",
+  "CostaDelSol.Android/Engine/*Shim*.cs",
+  "CostaDelSol.Android/Engine/PackShims.cs"
+ ]
+}

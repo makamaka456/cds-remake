@@ -633,6 +633,13 @@ public sealed class MainActivity : Activity
             return;
         }
         if (!_map.OnMap) return;
+        // 모드 「빠른 메뉴」 ☰ 단추(지도 오른쪽 위, 덧그림 판이 그린다) — 누르면 함대정보 · 실린 짐 메뉴.
+        if (left && _overlay is { Height: > 0 } overlay)
+        {
+            var (ox, oy) = Local(overlay, x, y);
+            float board = overlay.Height / (480f - 58f);
+            if (_map.QuickHit(ox / board, oy / board)) { GameThread.Post(_map.OpenQuickMenu); return; }
+        }
         // 커서를 그 자리로 옮기고 원본 지도 손(왼쪽 = 닻 · 커서 조타 깨우기, 오른쪽 = 커맨드).
         _cursor.MoveTo(x, y);
         Tick();
@@ -798,7 +805,7 @@ public sealed class MainActivity : Activity
         if (GameSettings.ShowBarmaidBookMenu) rows.Add(("여급 수첩", () => RunMenuWindow(_map.ShowBarmaidBook), !_map.Started));
         if (GameSettings.ShowPersonMoveMenu) rows.Add(("인물 이동", () => RunMenuWindow(_map.ShowPersonMove), !_map.Started));
         // 사람이 지어 넣는 발견물 — 원본 v1.1.89 에 개발 창 탭에서 도시락 줄로 옮겼다. 모드 「추가 발견물」을 켜야 줄이 선다.
-        if (GameSettings.ExtraDiscoveries) rows.Add(("발견물 추가", () => RunMenuWindow(_map.ShowUserDiscoveries), !_map.Started));
+        if (GameSettings.ExtraDiscoveries) rows.Add(("추가 발견물", () => RunMenuWindow(_map.ShowUserDiscoveries), !_map.Started));
         rows.Add(("발견물 지도", () => GameThread.Post(() => _map.Key(GameKey.D)), !_map.OnMap));
         rows.Add(("모드", () => RunMenuWindow(_map.ShowModDialog), false));
         rows.Add(("개발", () => RunMenuWindow(_map.ShowDevDialog), !_map.Started));

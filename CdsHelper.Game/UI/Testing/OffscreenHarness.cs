@@ -28,7 +28,7 @@ namespace CdsHelper.Game.UI.Testing;
 ///   버그 리포트 창 CDS_DIALOG=bugreport — 왼쪽 위 메뉴로 연 것처럼 띄운다(그동안 배 · 말이 서는지 본다).
 ///   내 리포트 창   CDS_DIALOG=mybugs — 버그 리포트의 「내 리포트」 창을 띄운다(받는 곳은 CDS_STATS_URL).
 ///   개발 창       CDS_DIALOG=dev:&lt;탭&gt; — 개발 창을 그 탭(「에디터」 따위)으로 띄운다.
-///   발견물 추가   CDS_DIALOG=userdiscovery[:&lt;탭&gt;] — 커스텀 발견물 창을 그 탭(「아이템」 따위)으로 띄운다. CDS_ITEMPIC=&lt;그림&gt; 이면 아이템 그림 칸에 올린다.
+///   추가 발견물   CDS_DIALOG=userdiscovery[:&lt;탭&gt;] — 커스텀 발견물 창을 그 탭(「아이템」 따위)으로 띄운다. CDS_ITEMPIC=&lt;그림&gt; 이면 아이템 그림 칸에 올린다.
 ///   모드 창       CDS_DIALOG=mod[:찾는 말] — 모드 창을 띄우고 찾기 칸에 그 말을 넣는다.
 ///   누적 캐릭터    CDS_DIALOG=acc[:del:&lt;자리&gt;][,hide:&lt;자리&gt;] — 누적 캐릭터를 등장시킨 게임으로 두고 누적 캐릭터 창을 띄운다(지우기 · 등장 안 함).
 ///   인물 이동 성문 CDS_DIALOG=personmove-gate:&lt;도시&gt; — 도시에 들어가 인물 이동 창을 띄운 채 성문으로 나서고 닫는다(묻는 중 · 멈춤이 남는지).
@@ -244,6 +244,15 @@ public static class OffscreenHarness
                     window.NavByKey();
                     Log("네비게이션 창이 닫혔다");
                 }, DispatcherPriority.ApplicationIdle);
+            // CDS_HOSTILE=all — 항구를 가진 모든 나라를 적대(출입여부 2)로 둔다. CDS_PIRATE=1 이면 이어서 해적 공화국에 가담한다(Piracy).
+            if (Environment.GetEnvironmentVariable("CDS_HOSTILE") == "all")
+                window.Dispatcher.BeginInvoke(() => Log(window.HostileAllForTest()), DispatcherPriority.ApplicationIdle);
+            // CDS_NOBLE=<국적>:<작위>:<도시> — 작위 대본이 그 도시 술집 · 왕궁에서 열리는지 적는다.
+            if (Environment.GetEnvironmentVariable("CDS_NOBLE") is { } noble && noble.Split(':') is [var nn, var nr, var nc]
+                && int.TryParse(nn, out int nobleNation) && int.TryParse(nr, out int nobleRank) && int.TryParse(nc, out int nobleCity))
+                window.Dispatcher.BeginInvoke(() => Log(window.NobleProbeForTest(nobleNation, nobleRank, nobleCity)), DispatcherPriority.ApplicationIdle);
+            if (Environment.GetEnvironmentVariable("CDS_PIRATE") == "1")
+                window.Dispatcher.BeginInvoke(() => Log(window.JoinPiratesForTest()), DispatcherPriority.ApplicationIdle);
             // CDS_FOUND=<이름>[,<이름>…] — 그 이름의 발견물들을 찾은 것으로 적는다(사람 발견물 그림이 지도에 서는지 본다).
             if (Environment.GetEnvironmentVariable("CDS_FOUND") is { Length: > 0 } found)
                 window.Dispatcher.BeginInvoke(() =>
@@ -344,6 +353,19 @@ public static class OffscreenHarness
                     }, DispatcherPriority.ApplicationIdle);
                     window.OpenUserDiscoveriesForTest(tab);
                     Log("커스텀 발견물 창이 닫혔다");
+                }, DispatcherPriority.ApplicationIdle);
+            // CDS_DIALOG=shareddiscovery — 도시락 「추가 발견물」을 누르면 먼저 뜨는 공유 발견물 창을 띄운다(목록은 CDS_STATS_URL 에서 받는다).
+            if (Environment.GetEnvironmentVariable("CDS_DIALOG") == "shareddiscovery")
+                window.Dispatcher.BeginInvoke(() =>
+                {
+                    Log("공유 발견물 창을 띄운다");
+                    window.Dispatcher.BeginInvoke(() =>
+                    {
+                        foreach (Window w in window.OwnedWindows)
+                            if (w is SharedDiscoveryDialog) (w.Left, w.Top) = (window.Left + 10, window.Top + 10);
+                    }, DispatcherPriority.ApplicationIdle);
+                    window.OpenSharedDiscoveriesForTest();
+                    Log("공유 발견물 창이 닫혔다");
                 }, DispatcherPriority.ApplicationIdle);
             // CDS_DIALOG=childname — 자녀 이름 다시 짓기 창(선명입력 창)을 띄우고, 뜬 뒤 그 창의 초점이 어디 갔는지 적은 다음 닫는다.
             // 화면 밖 창은 활성이 안 되므로 글쇠 초점(Keyboard)이 아니라 창이 쥔 논리 초점(FocusManager)을 본다.

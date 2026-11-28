@@ -116,6 +116,9 @@ public sealed class GameSettingsData
     /// <summary>항해 중 지도 왼쪽 위에 출항한 지 며칠인지 동그라미로 띄울지. 원본에 없어 꺼 두고 시작한다.</summary>
     public bool ShowSeaDays { get; set; }
 
+    /// <summary>항해 화면 오른쪽 위에 빠른 메뉴 단추(함대정보 · 실린 짐)를 띄울지. 원본에 없는 것이라 꺼 두고 시작한다.</summary>
+    public bool SeaQuickMenu { get; set; }
+
     /// <summary>지도가 배를 늘 한가운데에 두고 따라 흐를지. 원본은 가장자리에서 넘기므로 꺼 두고 시작한다.</summary>
     public bool ShipCentered { get; set; }
 
@@ -130,6 +133,9 @@ public sealed class GameSettingsData
 
     /// <summary>발견물 지도에서 아직 못 찾은 발견물(회색)을 감출지. 기본은 보인다.</summary>
     public bool DiscoveryMapHideYet { get; set; }
+
+    /// <summary>발견물 지도에 비보(지중해 술집 사건 여덟)를 찍을지. 원본에 없는 칸이라 꺼 두고 시작한다.</summary>
+    public bool DiscoveryMapTreasure { get; set; }
 
     /// <summary>바다 입체 효과(물결 굴곡·햇빛·깊이·해안 물보라). 켜 두고 시작한다.</summary>
 #if ANDROID
@@ -188,6 +194,9 @@ public sealed class GameSettingsData
     /// <summary>도트 확대 필터(대각선 계단을 사선으로). 꺼 두고 시작한다.</summary>
     public bool PixelFilter { get; set; }
 
+    /// <summary>세계지도를 대항해시대4 지도 그림으로(모드 창). 꺼 두고 시작한다.</summary>
+    public bool Dk4MapArt { get; set; }
+
     /// <summary>배 항적(항적·그림자·출렁임). 꺼 두고 시작한다.</summary>
     public bool ShipWake { get; set; }
 
@@ -202,6 +211,9 @@ public sealed class GameSettingsData
 
     /// <summary>도시 그림을 업스케일 모델로 키운 그림으로 그릴지(뒤에서 만들어 쌓아 둔다). 원본에 없어 꺼 두고 시작한다.</summary>
     public bool CityPicUpscale { get; set; }
+
+    /// <summary>인물 초상화를 미리 4배로 키운 그림으로 걸지(켜면 뒤에서 받는다). 원본에 없어 꺼 두고 시작한다.</summary>
+    public bool PortraitUpscale { get; set; }
 
     /// <summary>뭍 세부 질감(지형마다 화면 해상도 잔무늬). 꺼 두고 시작한다.</summary>
     public bool LandDetail { get; set; }
@@ -246,6 +258,9 @@ public sealed class GameSettingsData
     public string ModKey { get; set; } = "M";
     public string ItemsKey { get; set; } = "I";
     public string NavKey { get; set; } = "R";
+
+    /// <summary>빠른 메뉴 단축키 — 조합 글쇠(「Ctrl+D1」 꼴)를 받는다. 기본은 Ctrl+1.</summary>
+    public string QuickKey { get; set; } = "Ctrl+D1";
 
     /// <summary>자동항해를 「최소 조타」로 몰지. 끄면 「속도 중시」다.</summary>
     public bool SteadyHelm { get; set; }
@@ -322,7 +337,7 @@ public sealed class GameSettingsData
     /// <summary>보급품 · 교역품 무게를 안 따질지. 원본은 따지므로 꺼 두고 시작한다.</summary>
     public bool NoWeight { get; set; }
 
-    /// <summary>소지금 · 저금 상한을 열 배(천만 닢)로 할지. 원본은 백만 닢이라 꺼 두고 시작한다.</summary>
+    /// <summary>소지금 · 저금 상한을 백 배(일억 닢)로 할지. 원본은 백만 닢이라 꺼 두고 시작한다.</summary>
     public bool RichCap { get; set; }
 
     /// <summary>자택 장기 휴양을 120개월까지 고를지. 원본은 12개월이라 꺼 두고 시작한다.</summary>
@@ -454,6 +469,9 @@ public sealed class GameSettingsData
     /// <summary>수에즈 지협에 바닷길을 뚫을지. 원본에 없어 꺼 두고 시작한다.</summary>
     public bool SuezCanal { get; set; }
 
+    /// <summary>해적 국가 나소(해적 공화국)를 세울지. 원본에 없어 꺼 두고 시작한다(요청).</summary>
+    public bool PirateHaven { get; set; }
+
     /// <summary>파나마 지협에 바닷길을 뚫을지. 원본에 없어 꺼 두고 시작한다(요청).</summary>
     public bool PanamaCanal { get; set; }
 
@@ -533,6 +551,9 @@ public sealed class GameSettingsData
 
     /// <summary>도시락에 「세계지도」 줄을 낼지. 게임에는 없는 것이라 꺼 두고 시작한다.</summary>
     public bool ShowLiveMapMenu { get; set; }
+
+    /// <summary>세계지도 도시 오른쪽 단추 메뉴에 「도서관」을 낼지. 원본보다 많이 보여 주는 것이라 꺼 두고 시작한다.</summary>
+    public bool LiveMapLibrary { get; set; }
 
     /// <summary>세계지도 창 바탕을 양피지(발견물 지도 그림)로 깔지. 기본은 게임 지도 그림이다.</summary>
     public bool LiveMapParchment { get; set; }
@@ -1082,6 +1103,31 @@ public static class GameSettings
         set => Set(d => d.NavKey = value);
     }
 
+    /// <summary><b>빠른 메뉴</b>(모드 — 함대정보 · 실린 짐) 단축키. 「Ctrl+D1」 꼴로 조합을 적고, 기본은 <c>Ctrl+1</c> 이다(요청).</summary>
+    public static string QuickKey
+    {
+        get => Get(d => d.QuickKey);
+        set => Set(d => d.QuickKey = value);
+    }
+
+    /// <summary>「Ctrl+D1」 꼴 단축키가 이 글쇠 누름과 맞는지 — 앞의 Ctrl · Shift · Alt 가 지금 눌린 조합과 꼭 같아야 한다.</summary>
+    public static bool ComboMatches(string spec, System.Windows.Input.Key key, System.Windows.Input.ModifierKeys mods)
+    {
+        if (string.IsNullOrWhiteSpace(spec)) return false;
+        var want = System.Windows.Input.ModifierKeys.None;
+        var parts = spec.Split('+', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0) return false;
+        foreach (string part in parts[..^1])
+            want |= part.ToLowerInvariant() switch
+            {
+                "ctrl" => System.Windows.Input.ModifierKeys.Control,
+                "shift" => System.Windows.Input.ModifierKeys.Shift,
+                "alt" => System.Windows.Input.ModifierKeys.Alt,
+                _ => System.Windows.Input.ModifierKeys.None,
+            };
+        return mods == want && Enum.TryParse(parts[^1], ignoreCase: true, out System.Windows.Input.Key k) && k == key;
+    }
+
     /// <summary><b>힌트 정보</b>(취득 힌트 일람) 단축키. 기본은 <c>H</c> 다.</summary>
     public static string HintsKey
     {
@@ -1217,6 +1263,13 @@ public static class GameSettings
         set => Set(d => d.ShowShipSpeed = value);
     }
 
+    /// <summary>빠른 메뉴 — 항해 중 지도 오른쪽 위에 단추를 띄우고, 누르면 함대정보 · 실린 짐을 고른다. 모드 창에서 켜고 끈다.</summary>
+    public static bool SeaQuickMenu
+    {
+        get => Get(d => d.SeaQuickMenu);
+        set => Set(d => d.SeaQuickMenu = value);
+    }
+
     /// <summary>항해 일수 — 항해 중 지도 왼쪽 위 동그라미에 출항한 지 며칠인지 띄운다. 모드 창에서 켜고 끈다.</summary>
     public static bool ShowSeaDays
     {
@@ -1313,6 +1366,16 @@ public static class GameSettings
     {
         get => Get(d => d.ShowLiveMapMenu);
         set => Set(d => d.ShowLiveMapMenu = value);
+    }
+
+    /// <summary>
+    /// 세계지도 창에서 도서관이 있는 도시를 오른쪽 단추로 누르면 「도서관」 줄을 낼지 — 고르면 그 도시 도서관의 책과 실린 힌트를 본다.
+    /// 모드 창 「지도」 탭 「세계지도」 묶음의 「도서관 책 보기」가 켜고 끈다.
+    /// </summary>
+    public static bool LiveMapLibrary
+    {
+        get => Get(d => d.LiveMapLibrary);
+        set => Set(d => d.LiveMapLibrary = value);
     }
 
     /// <summary>세계지도 창 바탕이 양피지인지 — 창 위 「바탕」 단추로 고른다. 기본은 게임 지도.</summary>
@@ -1474,7 +1537,7 @@ public static class GameSettings
         set => Set(d => d.NoWeight = value);
     }
 
-    /// <summary>소지금 상한 10배 — 소지금 · 저금이 백만 닢이 아니라 천만 닢에서 잘린다. 모드 창에서 켜고 끈다.</summary>
+    /// <summary>소지금 상한 100배 — 소지금 · 저금이 백만 닢이 아니라 일억 닢에서 잘린다. 모드 창에서 켜고 끈다.</summary>
     public static bool RichCap
     {
         get => Get(d => d.RichCap);
@@ -1686,6 +1749,14 @@ public static class GameSettings
     {
         get => Get(d => d.SkipMinigames);
         set => Set(d => d.SkipMinigames = value);
+    }
+
+    /// <summary>해적 국가 나소 — 바하마에 해적 공화국의 나소를 세운다(Engine.Town.Piracy). 끄면 나소가 지도에 없고 들어갈 수도 없다. 파워업키트가 켠다.</summary>
+    /// <remarks>파워업키트면 적힌 값과 상관없이 켜진 것으로 친다 — <see cref="MoreNations"/> 와 같은 까닭이다.</remarks>
+    public static bool PirateHaven
+    {
+        get => Get(d => d.PirateHaven) || ModPreset == 4;
+        set => Set(d => d.PirateHaven = value);
     }
 
     /// <summary>수에즈 운하 — 지중해와 수에즈만 사이에 배가 지나갈 바닷길을 뚫는다(Engine.Sea.SuezCanal). 판을 다시 열 때 든다.</summary>
@@ -2153,6 +2224,16 @@ public static class GameSettings
     }
 
     /// <summary>
+    /// 발견물 지도에 비보(시라쿠사의 비보 따위 — 술집에 묶인 사건 여덟)를 금빛 점으로 찍을지 — 지도 아래 「비보」 단추로 켜고 끈다.
+    /// 비보는 발견물이 아니라(발견물 수에도 안 든다) 발견물 점과 따로 둔다(요청). 기본은 끔.
+    /// </summary>
+    public static bool DiscoveryMapTreasure
+    {
+        get => Get(d => d.DiscoveryMapTreasure);
+        set => Set(d => d.DiscoveryMapTreasure = value);
+    }
+
+    /// <summary>
     /// 발견물 지도에 아직 못 찾은 발견물(회색)을 찍을지 — 지도 아래 「못 찾은 것」 단추로 켜고 끈다. 기본은 켬.
     /// 끄면 찾기 칸에도 안 걸린다(이름이 곧 스포일러다).
     /// </summary>
@@ -2274,6 +2355,13 @@ public static class GameSettings
         set => Set(d => d.CityPicUpscale = value);
     }
 
+    /// <summary>초상화 업스케일링 — 모드 창 「고해상도」에서 켜고 끈다.</summary>
+    public static bool PortraitUpscale
+    {
+        get => Get(d => d.PortraitUpscale);
+        set => Set(d => d.PortraitUpscale = value);
+    }
+
     /// <summary>「도시 그림 크게」에서 고를 수 있는 배율.</summary>
     public static readonly double[] CityPicZoomChoices = [1.25, 1.5, 1.75, 2, 2.5, 3];
 
@@ -2307,6 +2395,13 @@ public static class GameSettings
     {
         get => Get(d => d.ShipUpscale);
         set => Set(d => d.ShipUpscale = value);
+    }
+
+    /// <summary>대항해시대4 지도 그림 — 모드 창에서 켜고 끈다.</summary>
+    public static bool Dk4MapArt
+    {
+        get => Get(d => d.Dk4MapArt);
+        set => Set(d => d.Dk4MapArt = value);
     }
 
     /// <summary>고해상도 바다 — 모드 창 「실험」에서 켜고 끈다.</summary>
@@ -2344,56 +2439,56 @@ public static class GameSettings
         set => Set(d => d.MiniMapCurrent = value);
     }
 
-    /// <summary>미니맵에 찾은 발견물 점을 찍을지 — 모드 창 「미니맵」 탭.</summary>
+    /// <summary>미니맵에 찾은 발견물 점을 찍을지 — 모드 창 「지도」 탭 「미니맵」 묶음.</summary>
     public static bool MiniMapFound
     {
         get => Get(d => d.MiniMapFound);
         set => Set(d => d.MiniMapFound = value);
     }
 
-    /// <summary>미니맵에 아직 못 찾은 발견물 점을 찍을지 — 모드 창 「미니맵」 탭.</summary>
+    /// <summary>미니맵에 아직 못 찾은 발견물 점을 찍을지 — 모드 창 「지도」 탭 「미니맵」 묶음.</summary>
     public static bool MiniMapYet
     {
         get => Get(d => d.MiniMapYet);
         set => Set(d => d.MiniMapYet = value);
     }
 
-    /// <summary>미니맵 창 크기 배율 — 모드 창 「미니맵」 탭의 굴림대.</summary>
+    /// <summary>미니맵 창 크기 배율 — 모드 창 「지도」 탭 「미니맵」 묶음의 굴림대.</summary>
     public static double MiniMapScale
     {
         get => Math.Clamp(Get(d => d.MiniMapScale), 0.5, 2.5);
         set => Set(d => d.MiniMapScale = Math.Clamp(value, 0.5, 2.5));
     }
 
-    /// <summary>미니맵 지도 배율 — 모드 창 「미니맵」 탭의 굴림대. 창 크기는 그대로 두고 지도만 당기거나 민다.</summary>
+    /// <summary>미니맵 지도 배율 — 모드 창 「지도」 탭 「미니맵」 묶음의 굴림대. 창 크기는 그대로 두고 지도만 당기거나 민다.</summary>
     public static double MiniMapZoom
     {
         get => Math.Clamp(Get(d => d.MiniMapZoom), 1.0, 4.0);
         set => Set(d => d.MiniMapZoom = Math.Clamp(value, 1.0, 4.0));
     }
 
-    /// <summary>마우스를 올렸거나 배가 밑에 들어갔을 때의 미니맵 불투명도 — 모드 창 「미니맵」 탭의 굴림대.</summary>
+    /// <summary>마우스를 올렸거나 배가 밑에 들어갔을 때의 미니맵 불투명도 — 모드 창 「지도」 탭 「미니맵」 묶음의 굴림대.</summary>
     public static double MiniMapHoverOpacity
     {
         get => Math.Clamp(Get(d => d.MiniMapHoverOpacity), 0.05, 1.0);
         set => Set(d => d.MiniMapHoverOpacity = Math.Clamp(value, 0.05, 1.0));
     }
 
-    /// <summary>미니맵의 내 자리 점(파란 점) 크기 — 모드 창 「미니맵」 탭의 굴림대.</summary>
+    /// <summary>미니맵의 내 자리 점(파란 점) 크기 — 모드 창 「지도」 탭 「미니맵」 묶음의 굴림대.</summary>
     public static double MiniMapShipSize
     {
         get => Math.Clamp(Get(d => d.MiniMapShipSize), 2.0, 12.0);
         set => Set(d => d.MiniMapShipSize = Math.Clamp(value, 2.0, 12.0));
     }
 
-    /// <summary>미니맵 표식(발견물 · 도시 점) 크기 — 모드 창 「미니맵」 탭의 굴림대.</summary>
+    /// <summary>미니맵 표식(발견물 · 도시 점) 크기 — 모드 창 「지도」 탭 「미니맵」 묶음의 굴림대.</summary>
     public static double MiniMapMarkSize
     {
         get => Math.Clamp(Get(d => d.MiniMapMarkSize), 1.0, 5.0);
         set => Set(d => d.MiniMapMarkSize = Math.Clamp(value, 1.0, 5.0));
     }
 
-    /// <summary>미니맵에 도시 점을 찍을지 — 모드 창 「미니맵」 탭.</summary>
+    /// <summary>미니맵에 도시 점을 찍을지 — 모드 창 「지도」 탭 「미니맵」 묶음.</summary>
     public static bool MiniMapCities
     {
         get => Get(d => d.MiniMapCities);

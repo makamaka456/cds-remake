@@ -108,6 +108,7 @@ internal static class HostileCityMenu
         var dice = new GameRandom(Environment.TickCount);
         int nation = game.CityRows?.NationOf(city) ?? -1;
         int sect = nation >= 0 ? game.Nations?.Find(nation)?.Sect ?? 0 : 0;
+        int playerSect = game.Nations?.Find(player.Nation)?.Sect ?? 0;
         string where = Standoff.Where(byLand);
         bool canTalk = true;
 
@@ -149,7 +150,7 @@ internal static class HostileCityMenu
                 sneakRow += $" ({sneak}%)";
                 talkRow += $" ({Standoff.TalkOdds(player, say.TalkRoll)}%)";
             }
-            shown.Add((Standoff.Sneak, (sneakRow, byTreaty || Standoff.CanSneak(sect))));
+            shown.Add((Standoff.Sneak, (sneakRow, byTreaty || Standoff.CanSneak(sect, playerSect))));
             shown.Add((Standoff.Talk, (talkRow, canTalk)));
             shown.Add((Standoff.Leave, (say.Rows[Standoff.Leave], true)));
 
@@ -439,7 +440,7 @@ internal static class HostileCityMenu
         if (language < 0 || language >= Skill.Languages.Length) return new(Skill.MaxLevel, null, 0);
 
         var player = game.Player;
-        int mine = player.TongueOf(Skill.Languages[language]);
+        int mine = player.SpeaksOf(Skill.Languages[language]);
         uint[]? relayer = null;
         int best = mine;
         if (game.World?.People is { } people)
@@ -460,7 +461,7 @@ internal static class HostileCityMenu
         int nation = game.CityRows?.NationOf(city) ?? -1;
         if (nation < 0 || game.Nations?.Find(nation) is not { } row) return 0;
         if (row.Language < 0 || row.Language >= Skill.Languages.Length) return 0;
-        return game.Player.TongueOf(Skill.Languages[row.Language]);
+        return game.Player.SpeaksOf(Skill.Languages[row.Language]);
     }
 
     /// <summary>터번을 들었는지. 아이템 표를 못 읽으면 안 든 것으로 본다.</summary>

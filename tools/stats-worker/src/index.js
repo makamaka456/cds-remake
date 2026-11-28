@@ -1,7 +1,8 @@
 // 게임 통계를 받는 Cloudflare Worker — 게임(CdsHelper.Game/Local/Helpers/PlayStats.cs)이 몇 분마다, 그리고 끌 때 셈 한 덩이를 보낸다.
 //
 //   POST /v1/play        셈 한 덩이(JSON)를 D1 의 합계 표(tally)에 더한다. 같은 batch 번호는 한 번만 들어간다(다시 보내도 안 겹친다).
-//   GET  /v1/dashboard   집계(?period=day|week|month|all · ?version= 으로 거른다) — 발견물 · 부하 고용 · 해고 · 항해 · 네비게이션 · 전투 · 사건 · 오류 · 모드 옵션. 한 시간에 한 번만 새로 센다.
+//   GET  /v1/dashboard   집계(?period=day|week|month|all · ?version= 으로 거른다) — 발견물 · 부하 고용 · 해고 · 항해 · 네비게이션 · 전투 · 사건 · 오류 · 모드 옵션. 여섯 시간에 한 번만 새로 센다.
+//   GET  /v1/playtime    플레이 시간(초) 합만 — {day, week, month, total}. 창세기전3 통계 대시보드 맨 위 오버뷰가 부른다. 누적 표(rollup)의 play 칸 30줄 남짓만 읽는다.
 //   GET  /dashboard      대시보드 페이지(dashboard.js). 지금은 누구나 볼 수 있다.
 //   GET  /embed.js       대시보드 화면 부품 <cds-dashboard> — /dashboard 와 창세기전3 통계 대시보드가 불러 쓴다.
 //   POST /v1/hardcore    하드코어 판 하나가 끝난 기록 — 판 표지(gameId)마다 한 번만 들어간다.
@@ -22,7 +23,7 @@ import { routeShares } from './shares.js';
 const MAX_BODY = 128 * 1024, MAX_COUNTS = 2000, MAX_MODS = 300, MAX_KEY = 96;
 // 차림표 줄(menu) · 들른 도시(city)는 이제 안 받는다 — 옛 판이 보내도 여기서 걸러진다. 표에 남은 옛 줄은 집계에도 안 든다.
 // 항해(voyage · voyage_days · voyage_turns — 「떠난 도시>닿은 도시」 횟수 · 날수 · 선회)도 v1.1.31 부터 안 받는다. 옛 줄은 집계에 그대로 든다.
-const KINDS = ['discovery', 'hire', 'dismiss', 'nav', 'battle', 'event', 'error'];
+const KINDS = ['discovery', 'hire', 'dismiss', 'nav', 'battle', 'event', 'error', 'play'];
 // 이제 안 받는 셈 — 메시지마다 끼어 D1 쓰기 몫만 먹었다(하루 십만 줄 한도의 8할). 답은 이미 나왔고, 옛 판이 보내도 여기서 걸러진다.
 //   event 의 날 밑수(sea:day · sea:eligible · land:day) · nav 의 수동/자동(trip:* — 항해 횟수와 겹친다) · 조타(helm:*) · 건 자리(from:*)
 const DROPPED = (kind, key) =>
@@ -116,6 +117,27 @@ async function postPlay(request, env) {
             hero.flagship, hero.flagship, hero.invested, hero.investments, b.batch));
 
   // 날마다 설치 하나에 한 줄 — 대시보드의 설치 수 · 덩이 수 · 날짜별 표 · 버전 목록은 batches 대신 이 작은 표를 센다.
+  // 누적 집계 — 하루 · 주 · 달 · 전체마다, 그 버전과 모든 버전('')에 설치 수 · 덩이 수를 받을 때 더해 둔다(migrate-rollup.sql).
+  // 대시보드는 이 작은 표만 읽는다 — 예전에는 날짜별 탭을 낼 때마다 daily 를 통째로 세 번 훑어 D1 하루 읽기 한도를 넘겼다.
+  // 설치 수는 그 칸에서 처음 본 설치일 때만 하나 더한다(rollup_seen). 차례가 중요하다 — 더한 뒤에 「봤다」를 적는다.
+  // play 칸 — 이 덩이의 플레이 시간(play 갈래 n 의 합, 초)도 같은 줄에 더한다. 쓰는 줄은 늘지 않고, /v1/playtime 이 tally_daily 를 훑지 않고 이 칸을 읽는다(migrate-playtime.sql).
+  const playSec = counts.reduce((sum, c) => sum + (c.kind === 'play' ? c.n : 0), 0);
+  const day = now.slice(0, 10);
+  const cells = JSON.stringify([['day', day], ['week', weekOf(day)], ['month', day.slice(0, 7)], ['all', '']]
+    .flatMap(([grain, key]) => (version ? [[grain, key, version], [grain, key, '']] : [[grain, key, '']])));
+  rows.push(env.DB.prepare(
+    `INSERT INTO rollup (grain, key, version, installs, batches, play)
+     SELECT json_extract(c.value, '$[0]'), json_extract(c.value, '$[1]'), json_extract(c.value, '$[2]'),
+            NOT EXISTS (SELECT 1 FROM rollup_seen s WHERE s.grain = json_extract(c.value, '$[0]') AND s.key = json_extract(c.value, '$[1]')
+                                                     AND s.version = json_extract(c.value, '$[2]') AND s.install = ?), 1, ?
+     FROM json_each(?) c WHERE ${fresh}
+     ON CONFLICT (grain, key, version) DO UPDATE SET installs = installs + excluded.installs, batches = batches + 1, play = play + excluded.play`)
+    .bind(b.install, playSec, cells, b.batch));
+  rows.push(env.DB.prepare(
+    `INSERT OR IGNORE INTO rollup_seen (grain, key, version, install)
+     SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]'), ? FROM json_each(?) WHERE ${fresh}`)
+    .bind(b.install, cells, b.batch));
+
   rows.push(env.DB.prepare(
     `INSERT INTO daily (day, version, install, batches) SELECT ?, ?, ?, 1 WHERE ${fresh}
      ON CONFLICT (day, version, install) DO UPDATE SET batches = batches + 1`)
@@ -281,8 +303,9 @@ async function setBugStatus(id, request, env) {
 }
 
 // 대시보드 집계는 한 번 세면 이만큼 묵힌다 — 열 때마다 표를 훑으면 D1 무료 읽기 한도(하루 오백만 줄)가 금세 찬다.
-const SNAPSHOT_TTL = 60 * 60 * 1000;
-const LIMITS = { discovery: 400, hire: 300, dismiss: 300, voyage: 400, nav: 100, battle: 50, event: 100, error: 200 };
+// 한 시간이던 때 창세기전3 대시보드 오버뷰가 기간 넷을 한꺼번에 불러, 열 때마다 육십만 줄씩 읽어 하루 한도를 넘었다(2026-11-25) — 여섯 시간으로 늘리고 오버뷰는 /v1/playtime 으로 돌렸다.
+const SNAPSHOT_TTL = 6 * 60 * 60 * 1000;
+const LIMITS = { discovery: 400, hire: 300, dismiss: 300, voyage: 400, nav: 100, battle: 50, event: 100, error: 200, play: 5 };   // play — 끌 때 보내는 플레이 시간(seconds, 초)
 // 집계가 읽는 갈래 — tally 의 주키가 갈래로 시작하므로 이렇게 거르면 옛 voyage_days · voyage_turns · city 줄은 아예 안 읽는다.
 // 옛 항해 날수 · 선회는 voyage_legacy 에 버전마다 한 줄로 묶어 두었다(migrate-reads.sql).
 const READ_KINDS = Object.keys(LIMITS);
@@ -294,6 +317,11 @@ const DEFAULT_PERIOD = 'week';
 // tally_daily 를 남겨 두는 날수 — 가장 긴 기간(달)보다 조금 길게.
 const PERIOD_KEEP_DAYS = 35;
 const sinceDay = (days) => new Date(Date.now() - days * 86400_000).toISOString().slice(0, 10);
+// 그 날(yyyy-MM-dd, UTC)이 든 주의 월요일 — SQL 의 date(day, 'weekday 0', '-6 days') 와 같다.
+const weekOf = (day) => {
+  const d = new Date(day + 'T00:00:00Z');
+  return new Date(d.getTime() - ((d.getUTCDay() + 6) % 7) * 86400_000).toISOString().slice(0, 10);
+};
 
 // 대시보드 집계 — 기간과 버전(없으면 전체)으로 거른다. 모드 옵션은 설치마다 마지막 값이라 버전으로 안 거른다.
 async function getDashboard(url, env) {
@@ -307,6 +335,17 @@ async function getDashboard(url, env) {
     return json({ ...all, total: { batches: 0, installs: 0 }, kinds: [], discoveries: [], hires: [], dismisses: [], voyages: [], navs: [], battles: [], events: [], errors: [], days: [], periods: { day: [], week: [], month: [] }, heroes: [],
                   nations: [], flagships: [], investCities: [] });
   return json(await snapshot(env, period, version, all));
+}
+
+// 플레이 시간(play 갈래의 n, 초) 합만 — 받을 때 더해 둔 rollup 의 play 칸에서, 모든 버전('') 줄의 지난 30일 날 줄(31줄 남짓)과 전체 줄 하나만 읽는다.
+// 예전에는 tally_daily 의 지난 30일을 갈래 가리지 않고 훑었다(약 6만 줄). 읽는 줄이 적어 묵히지 않는다. 기간은 대시보드와 같다(하루는 어제부터).
+async function getPlaytime(env) {
+  const [d, w, m] = [PERIODS.day, PERIODS.week, PERIODS.month].map(sinceDay);
+  const r = await env.DB.prepare(
+    `SELECT COALESCE(SUM(CASE WHEN key >= ? THEN play END), 0) AS day, COALESCE(SUM(CASE WHEN key >= ? THEN play END), 0) AS week, COALESCE(SUM(play), 0) AS month
+     FROM rollup WHERE grain = 'day' AND version = '' AND key >= ?`).bind(d, w, m).first();
+  const t = await env.DB.prepare(`SELECT COALESCE(play, 0) AS total FROM rollup WHERE grain = 'all' AND key = '' AND version = ''`).first();
+  return json({ day: r.day, week: r.week, month: r.month, total: t?.total ?? 0 });
 }
 
 // 묵혀 둔 집계를 내고, 없거나 낡았으면 새로 세어 적어 둔다. 전체 기간은 예전처럼 버전 글 그대로, 다른 기간은 「기간:버전」을 열쇠로 둔다.
@@ -340,8 +379,12 @@ async function aggregate(env, period, version, whole) {
   if (period === 'month' && !version) await pruneDaily(env);
 
   const [total, tally, legacy, modValues, days, known, heroes, byDay, byWeek, byMonth] = await Promise.all([
-    env.DB.prepare(`SELECT COALESCE(SUM(batches), 0) AS batches, COUNT(DISTINCT install) AS installs FROM daily WHERE 1 = 1 ${dayCond} ${cond}`)
-      .bind(...dayArgs, ...args).first(),
+    // 기간이면 daily 를 그 날들만(열쇠 첫머리가 day 라 범위만 읽는다), 전체면 누적 표 한 줄.
+    since
+      ? env.DB.prepare(`SELECT COALESCE(SUM(batches), 0) AS batches, COUNT(DISTINCT install) AS installs FROM daily WHERE 1 = 1 ${dayCond} ${cond}`)
+          .bind(...dayArgs, ...args).first()
+      : env.DB.prepare(`SELECT COALESCE(SUM(batches), 0) AS batches, COALESCE(SUM(installs), 0) AS installs FROM rollup WHERE grain = 'all' AND key = '' AND version = ?`)
+          .bind(version).first(),
     since
       ? all(`SELECT kind, key, MAX(name) AS name, SUM(n) AS n, 0 AS days, 0 AS turns, COUNT(DISTINCT install) AS installs
              FROM tally_daily WHERE day >= ? AND kind IN (${READ_KINDS.map(() => '?').join(', ')}) ${cond} GROUP BY kind, key`, since, ...READ_KINDS, ...args)
@@ -352,17 +395,18 @@ async function aggregate(env, period, version, whole) {
     whole ? whole.modValues
       : since ? all('SELECT body FROM options WHERE install IN (SELECT install FROM daily WHERE day >= ?)', since).then(countModValues)
       : all('SELECT body FROM options').then(countModValues),
-    all(`SELECT day, version, COUNT(*) AS installs, SUM(batches) AS batches
-         FROM daily WHERE 1 = 1 ${cond} GROUP BY day, version ORDER BY day DESC, version DESC LIMIT 120`, ...args),
-    whole ? whole.versions : all('SELECT DISTINCT version FROM daily ORDER BY version DESC LIMIT 50').then((r) => r.map((v) => v.version)),
+    // 날마다 · 버전마다 — 누적 표에서(버전을 고르지 않았으면 모든 버전의 줄들).
+    all(`SELECT key AS day, version, installs, batches FROM rollup WHERE grain = 'day' AND ${version ? 'version = ?' : "version <> ''"}
+         ORDER BY key DESC, version DESC LIMIT 120`, ...args),
+    whole ? whole.versions
+      : all(`SELECT version FROM rollup WHERE grain = 'all' AND key = '' AND version <> '' ORDER BY version DESC LIMIT 50`).then((r) => r.map((v) => v.version)),
     // 주인공 — 마지막으로 받은 차례로 앞 HERO_LIMIT 판만(색인 heroes_recent 를 따라 그만큼만 읽는다). 버전은 마지막으로 보낸 판의 것이다.
     all(`SELECT name, nation, first_date, date, first_abilities, abilities, first_flagship, flagship, invested, version, updated_at
          FROM heroes WHERE updated_at >= ? ${cond} ORDER BY updated_at DESC LIMIT ${HERO_LIMIT}`, since, ...args)
       .then((r) => r.map(({ first_abilities, abilities, ...h }) => ({ ...h, first: JSON.parse(first_abilities), now: JSON.parse(abilities) }))),
-    // 날짜별 탭의 묶음 — 하루 · 주(월요일 시작) · 달마다 설치 수(겹치지 않게) · 덩이 수. daily 의 day 는 UTC 날짜다.
-    ...[['day', 400], [`date(day, 'weekday 0', '-6 days')`, 200], ['substr(day, 1, 7)', 120]].map(([key, limit]) =>
-      all(`SELECT ${key} AS key, COUNT(DISTINCT install) AS installs, SUM(batches) AS batches
-           FROM daily WHERE 1 = 1 ${cond} GROUP BY 1 ORDER BY 1 DESC LIMIT ${limit}`, ...args)),
+    // 날짜별 탭의 묶음 — 하루 · 주(월요일 시작) · 달마다 설치 수(겹치지 않게) · 덩이 수. 받을 때 더해 둔 누적 표(rollup)를 읽는다. 날은 UTC 다.
+    ...[['day', 400], ['week', 200], ['month', 120]].map(([grain, limit]) =>
+      all(`SELECT key, installs, batches FROM rollup WHERE grain = ? AND version = ? ORDER BY key DESC LIMIT ${limit}`, grain, version)),
   ]);
   const { nations, flagships, investCities } = await nationsOf(all, 'AND updated_at >= ? ' + cond, [since, ...args]);
 
@@ -405,6 +449,12 @@ async function aggregate(env, period, version, whole) {
 async function pruneDaily(env) {
   try { await env.DB.prepare('DELETE FROM tally_daily WHERE day < ?').bind(sinceDay(PERIOD_KEEP_DAYS)).run(); }
   catch (e) { console.error(e && e.stack || e); }
+  // 지난 날 · 주 · 달의 「본 설치」는 더 안 쓴다 — 그 칸에는 이제 아무것도 안 더해진다. 전체(all)는 남긴다.
+  const today = new Date().toISOString().slice(0, 10);
+  try {
+    await env.DB.prepare(`DELETE FROM rollup_seen WHERE (grain = 'day' AND key < ?) OR (grain = 'week' AND key < ?) OR (grain = 'month' AND key < ?)`)
+      .bind(today, weekOf(today), today.slice(0, 7)).run();
+  } catch (e) { console.error(e && e.stack || e); }
 }
 
 // 나라 · 기함 · 투자 — 판마다 한 줄인 heroes 를 통째로 센다(한 시간에 한 번). 기함 · 투자는 v1.1.57 부터 온 판에만 있다.
@@ -482,6 +532,7 @@ async function route(request, env) {
     try {
       if (request.method === 'POST' && pathname === '/v1/play') return await postPlay(request, env);
       if (request.method === 'GET' && pathname === '/v1/dashboard') return await getDashboard(url, env);
+      if (request.method === 'GET' && pathname === '/v1/playtime') return await getPlaytime(env);
       if (request.method === 'POST' && pathname === '/v1/hardcore') return await postHardcore(request, env);
       if (request.method === 'GET' && pathname === '/v1/ranking') return await getRanking(env);
       if (request.method === 'POST' && pathname === '/v1/bug') return await postBug(request, env);
@@ -504,6 +555,8 @@ async function route(request, env) {
       return json({ error: 'not found' }, 404);
     } catch (e) {
       console.error(e && e.stack || e);
+      // D1 무료 한도(하루 읽기 오백만 · 쓰기 십만 줄)가 차면 UTC 자정까지 모든 쿼리가 막힌다 — 게임이 「인터넷 연결」 탓으로 알리지 않게 503 으로 가른다.
+      if (/exceeded|limit/i.test(String(e && e.message))) return json({ error: 'quota' }, 503);
       return json({ error: 'server error' }, 500);
     }
 }

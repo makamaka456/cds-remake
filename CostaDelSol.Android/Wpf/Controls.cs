@@ -1040,6 +1040,8 @@ namespace System.Windows.Controls
         public TextTrimming TextTrimming { get; set; }
         public Thickness Padding { get; set; }
         public double LineHeight { get; set; } = double.NaN;
+        /// <summary>줄 높이 셈 — WpfLite 는 LineHeight 만 본다.</summary>
+        public LineStackingStrategy LineStackingStrategy { get; set; }
         public Documents.InlineCollection Inlines { get; }
 
         private List<(string Text, double Width)> _lines = [];
@@ -1622,6 +1624,11 @@ namespace System.Windows.Controls
         public IList AddedItems { get; init; } = new List<object>();
         public IList RemovedItems { get; init; } = new List<object>();
     }
+}
+
+namespace System.Windows
+{
+    public enum LineStackingStrategy { MaxHeight, BlockLineHeight }
 }
 
 namespace System.Windows.Documents

@@ -54,8 +54,25 @@ internal sealed class HarborMenu(Window view, Engine.Game game, GameMenuHost men
     {
         if (!arrived && _player.MateAt(MateSlot).Length > 0)
             ConfirmDialog.Tell(_view, "제독, 바다에 나가시겠습니까?", face: MateFace());
+        if (arrived) TipCityInfo();
 
         GreetLoan();
+    }
+
+    /// <summary>부관이 「마을정보」를 다시 귀띔하기까지의 달 — 두 해.</summary>
+    private const int CityInfoTipMonths = 24;
+
+    /// <summary>
+    /// 배로 닿았을 때 부관이 두 해에 한 번 「마을정보」를 귀띔한다 — 원본에 없는 것이다(요청).
+    /// 값을 치르고 들은 마을은 아는 도시가 되어 지도에 뜬다(<see cref="CityInfo"/>). 부관이 없으면 안 한다.
+    /// </summary>
+    private void TipCityInfo()
+    {
+        if (_player.MateAt(MateSlot).Length == 0) return;
+        int now = _player.Date.Year * 12 + _player.Date.Month;
+        if (_player.CityInfoTipMonth > 0 && now - _player.CityInfoTipMonth < CityInfoTipMonths) return;
+        _player.SetCityInfoTipMonth(now);
+        ConfirmDialog.Tell(_view, "제독, 항구의 「마을정보」를 누르면 다른 도시의 위치를 알 수 있습니다.", face: MateFace());
     }
 
     /// <summary>
@@ -673,6 +690,9 @@ internal sealed class HarborMenu(Window view, Engine.Game game, GameMenuHost men
             if (pick < 0) return;
 
             _player.Pay(fee);
+            // 값을 치르고 들은 마을은 아는 도시가 된다(요청) — 세계지도 · 발견물 지도에 뜨고, 도시정보로 내륙 도시를 알 때와 같다.
+            // 원본은 항해 중 시야(0x0048D98F)로만 알았다.
+            _player.Know(towns[pick]);
             ConfirmDialog.Tell(owner, WhereIs(towns[pick]), face: face);
         }
 

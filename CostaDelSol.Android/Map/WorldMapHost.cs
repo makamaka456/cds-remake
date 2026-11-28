@@ -377,9 +377,12 @@ public sealed class WorldMapHost
         // 자란 도시는 그림을 큰 도시에서 빌려 온다 — 판 자리는 제 번호 그대로, 그림만 그 도시 칸에서 뜬다.
         _grownArt = GrownCities();
         var list = new List<(int X, int Y, ushort[] Block, int Width)>();
+        // 더한 도시(나소 따위)는 지도에 그림이 안 박혀 있다 — 빌려 올 도시 칸에서 그림을 뜬다(AddedCities.ArtOf).
         for (int id = 0; id < GameMapCoords.CityCount; id++)
             list.Add(_grownArt.TryGetValue(id, out int from) && _cities.TryCell(from, out int fx, out int fy, out _)
                 ? (fx, fy, _cities.EraseOf(from), CityExeTable.EraseWidth)
+                : AddedCities.ArtOf(id) is >= 0 and var art && _cities.TryCell(art, out int ax, out int ay, out _)
+                    ? (ax, ay, _cities.EraseOf(art), CityExeTable.EraseWidth)
                 : _cities.TryCell(id, out int cx, out int cy, out _)
                     ? (cx, cy, _cities.EraseOf(id), CityExeTable.EraseWidth) : (0, 0, [], 0));
         _placeSprite.Clear();
@@ -420,6 +423,9 @@ public sealed class WorldMapHost
         }
         // 지도에 까는 블록은 제 자리다 — 자란 도시는 3x3 을 다 쓰되, 원래 도시가 아니던 칸은 그 칸의 지형을 그대로 바탕으로 둔다.
         var shown = blocks.ToArray();
+        for (int id = CityExeTable.ExeCount; id < GameMapCoords.CityCount; id++)
+            if (_cities.TryCell(id, out int nx, out int ny, out _))
+                shown[id] = (nx, ny, _cities.EraseOf(id), CityExeTable.EraseWidth);
         foreach (var (id, _) in _grownArt)
         {
             if (!_cities.TryCell(id, out int cx, out int cy, out _)) continue;
@@ -469,6 +475,15 @@ public sealed class WorldMapHost
         foreach (var (id, from) in _grownArt)
             if (id < spriteCount && from < spriteCount) Array.Copy(info, from * 8, info, id * 8, 8);
         _renderer.SetCityHiRes(atlas, Math.Max(1, atlasW), atlasH, info, spriteCount);
+    }
+
+    /// <summary>
+    /// 대항해시대4 지도 그림(원본 v1.2.49) — 안드로이드판은 뺐다(사용자 결정). GL 지도가 이 그림을 그리지 않으므로 늘 꺼져 있다.
+    /// </summary>
+    public bool Dk4Art
+    {
+        get => false;
+        set { }
     }
 
     /// <summary>뭍 세부 질감을 얹을지. 켜면 타일 부류 표를 한 번 짓는다.</summary>
@@ -706,6 +721,18 @@ public sealed class WorldMapHost
 
     /// <summary>다음 프레임은 값이 같아도 반드시 그려야 하는지. 창 크기·그림이 바뀌면 선다.</summary>
     private bool _dirty = true;
+
+    /// <summary>
+    /// 화면이 가려졌는지(모니터를 끄거나 화면을 잠갔을 때). 이때 Present 는 내보내지도, vsync 를 기다리지도 않고
+    /// 곧장 돌아온다. 그래도 계속 그리면 소비되지 않은 프레임의 Map(WriteDiscard) 버퍼를 드라이버가 끝없이 새로 잡아
+    /// 밤새 수십 GB 를 먹었다(제보: 켜 두고 잔 사이 38GB). 가려진 동안은 그리지 않고 시험 Present 로 돌아오기만 기다린다.
+    /// </summary>
+    private bool _occluded;
+
+    /// <summary>장치를 잃어(DXGI_ERROR_DEVICE_REMOVED 등) Present 가 실패했는지. 그 뒤로는 그리지 않는다.</summary>
+    private bool _presentFailed;
+
+    private const int DxgiStatusOccluded = 0x087A0001;
 
     /// <summary>
     /// 참이면 배가 서 있는다. 물음창이 떠 있는 동안 계속 나아가지 않게 하려고 둔다 —

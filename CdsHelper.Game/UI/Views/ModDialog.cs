@@ -48,6 +48,10 @@ public sealed class ModDialog : GameWindow
         public Action<double> SetSeaFlowAmount { get; init; } = _ => { };
 
         /// <summary>뭍 세부 질감.</summary>
+        /// <summary>대항해시대4 지도 그림 — 켜면 지금 연 지도에 곧바로 들인다.</summary>
+        public Func<bool> Dk4MapArtOn { get; init; } = () => false;
+        public Action<bool> SetDk4MapArt { get; init; } = _ => { };
+
         public Func<bool> LandDetailOn { get; init; } = () => false;
         public Action<bool> SetLandDetail { get; init; } = _ => { };
 
@@ -165,7 +169,7 @@ public sealed class ModDialog : GameWindow
         var general = new StackPanel { Width = ListWidth, Margin = new Thickness(12, 10, 8, 4) };
         // 「정보」 — 화면에 쪽지·덧그림·창으로 무언가를 더 보여 주는 것만 모은다.
         var info = new StackPanel { Width = ListWidth, Margin = new Thickness(12, 10, 8, 4) };
-        // 「미니맵」 — 미니맵을 띄울지와 그 위에 찍는 표식.
+        // 「지도」 — 위에 「세계지도」 묶음(도시락 세계지도 창과 그 위에 더하는 것), 아래에 「미니맵」 묶음(미니맵과 그 위에 찍는 표식).
         var mini = new StackPanel { Width = ListWidth, Margin = new Thickness(12, 10, 8, 4) };
         // 「고해상도」 — 지도를 키웠을 때 얹는 덧그림(바다 입체 · 질감 · 필터 · 항적 · 구름).
         var hires = new StackPanel { Width = ListWidth, Margin = new Thickness(12, 10, 8, 4) };
@@ -173,8 +177,6 @@ public sealed class ModDialog : GameWindow
         var ui = new StackPanel { Width = ListWidth, Margin = new Thickness(12, 10, 8, 4) };
         // 「추가 기능」 — 원본에 없는 창을 도시락 단추에 내는 것(여급 수첩 · 인물 이동).
         var extra = new StackPanel { Width = ListWidth, Margin = new Thickness(12, 10, 8, 4) };
-        // 「폰트」 — 어느 창을 어떤 글꼴로 찍는지.
-        var font = new StackPanel { Width = ListWidth, Margin = new Thickness(12, 10, 8, 4) };
         // 「캐릭터」 — 주인공을 만들 때와 부하를 거느릴 때의 것.
         var character = new StackPanel { Width = ListWidth, Margin = new Thickness(12, 10, 8, 4) };
         // 「발견물」 — 원본 274개에 더해 넣은 발견물.
@@ -202,21 +204,15 @@ public sealed class ModDialog : GameWindow
             "원본에 없는 것입니다 — 항해 중 지도 왼쪽 위에 동그라미를 띄우고 그 안에 출항한 지 며칠이 됐는지 적습니다."
             + " 항구에 들면 0 으로 돌아갑니다. 뭍·도시에서는 안 뜹니다."));
 
+        // 빠른 메뉴 — 항해 화면 오른쪽 위 단추로 함대정보 · 실린 짐을 곧바로 연다(요청).
+        info.Children.Add(Toggle("빠른 메뉴", GameSettings.SeaQuickMenu, on => GameSettings.SeaQuickMenu = on,
+            "원본에 없는 것입니다 — 항해 중 지도 오른쪽 위에 ☰ 단추를 띄웁니다. 누르면 「함대정보」 · 「실린 짐」을 골라"
+            + " 커맨드 창을 거치지 않고 곧바로 봅니다. 보는 동안 항해는 멈춥니다. 뭍·도시에서는 안 뜹니다."
+            + " 단축키는 Ctrl+1 입니다(단축키 창에서 바꿉니다)."));
+
         // 발견물 수 — 찾은 발견물이 전체 몇 개 가운데 몇 개인지 지도 왼쪽 아래에 띄운다.
         info.Children.Add(Toggle("발견물 수", options.DiscoveryCountOn(), options.SetDiscoveryCount,
             "원본에 없는 것입니다 — 도시에 들어가면 지금까지 찾은 발견물이 전체 몇 개 가운데 몇 개인지 도시 창 곁에 띄웁니다. 끌어 옮길 수 있습니다."));
-
-        mini.Children.Add(MiniMapControls(options));
-        mini.Children.Add(Toggle("찾은 발견물", GameSettings.MiniMapFound, on => GameSettings.MiniMapFound = on,
-            "미니맵에 찾은 발견물을 빨간 점으로 찍습니다."));
-        mini.Children.Add(Toggle("못 찾은 발견물", GameSettings.MiniMapYet, on => GameSettings.MiniMapYet = on,
-            "미니맵에 아직 못 찾은 발견물을 회색 점으로 찍습니다."));
-        mini.Children.Add(Toggle("도시", GameSettings.MiniMapCities, on => GameSettings.MiniMapCities = on,
-            "미니맵에 지금 아는 도시를 주황 점으로 찍습니다."));
-        mini.Children.Add(Toggle("풍향", GameSettings.MiniMapWind, on => GameSettings.MiniMapWind = on,
-            "미니맵에 풍향 화살표를 깝니다. 미니맵 오른쪽 위 「풍」 단추와 같습니다."));
-        mini.Children.Add(Toggle("해류", GameSettings.MiniMapCurrent, on => GameSettings.MiniMapCurrent = on,
-            "미니맵에 해류 화살표를 깝니다. 미니맵 오른쪽 위 「류」 단추와 같습니다."));
 
         // 바람·해류 화살표 — 원본은 물결로만 흐름을 보인다. 개발 창에 있던 것을 여기로 옮겼다.
         info.Children.Add(Toggle("바람·해류 화살표", options.ArrowsOn(), options.SetArrows,
@@ -291,12 +287,34 @@ public sealed class ModDialog : GameWindow
             "제목 줄 왼쪽 위 도시락 단추(점 아홉, 햄버거 왼쪽)에 「인물 이동」을 냅니다. 인물이 어느 도시로 가고 있는지 늘어놓습니다."));
 
         // 세계지도 — 게임 옆에 띄워 두는 보조 지도(버그 리포트 #30). 발견물 지도처럼 원본보다 많이 보여 준다.
-        extra.Children.Add(Toggle("세계지도", GameSettings.ShowLiveMapMenu,
+        // 「추가 기능」에 있던 것을 「지도」 탭 「세계지도」 묶음으로 옮겼다(요청).
+        mini.Children.Add(GroupHead("세계지도"));
+        mini.Children.Add(Toggle("세계지도", GameSettings.ShowLiveMapMenu,
             on => GameSettings.ShowLiveMapMenu = on,
             "제목 줄 왼쪽 위 도시락 단추(점 아홉, 햄버거 왼쪽)에 「세계지도」를 냅니다."
             + " 게임 옆에 띄워 두는 지도 창으로, 띄워 둔 채 항해해도 게임이 멈추지 않고 내 배를 따라갑니다."
             + " 바탕은 게임 지도와 양피지 가운데 고르고, 지나온 뱃길 · 마우스를 올린 칸의 좌표 · 바다/육지 · 가까운 도시를 보여 줍니다."
             + " 발견물 표시도 켤 수 있습니다."));
+        // 도서관 책 보기 — 세계지도 도시 오른쪽 단추 메뉴에 「도서관」(요청).
+        var libraryBox = Toggle("도서관 책 보기", GameSettings.LiveMapLibrary,
+            on => GameSettings.LiveMapLibrary = on,
+            "원본에 없는 것입니다 — 세계지도 창에서 도서관이 있는 도시(「도」가 붙은 점)를 오른쪽 단추로 누르면 「도서관」 줄이 생깁니다."
+            + " 고르면 그 도시 도서관에 놓인 책과, 책마다 실린 힌트(갈래 · 등급 · 알아듣는 조건 · 힌트 글)를 보여 줍니다."
+            + " 아직 서가에 안 나온 책은 나오는 해를 붙여 회색으로 늘어놓습니다. 위의 「세계지도」를 켜야 쓸 수 있습니다.");
+        libraryBox.Margin = new Thickness(18, 8, 0, 2);
+        mini.Children.Add(libraryBox);
+        mini.Children.Add(GroupHead("미니맵"));
+        mini.Children.Add(MiniMapControls(options));
+        mini.Children.Add(Toggle("찾은 발견물", GameSettings.MiniMapFound, on => GameSettings.MiniMapFound = on,
+            "미니맵에 찾은 발견물을 빨간 점으로 찍습니다."));
+        mini.Children.Add(Toggle("못 찾은 발견물", GameSettings.MiniMapYet, on => GameSettings.MiniMapYet = on,
+            "미니맵에 아직 못 찾은 발견물을 회색 점으로 찍습니다."));
+        mini.Children.Add(Toggle("도시", GameSettings.MiniMapCities, on => GameSettings.MiniMapCities = on,
+            "미니맵에 지금 아는 도시를 주황 점으로 찍습니다."));
+        mini.Children.Add(Toggle("풍향", GameSettings.MiniMapWind, on => GameSettings.MiniMapWind = on,
+            "미니맵에 풍향 화살표를 깝니다. 미니맵 오른쪽 위 「풍」 단추와 같습니다."));
+        mini.Children.Add(Toggle("해류", GameSettings.MiniMapCurrent, on => GameSettings.MiniMapCurrent = on,
+            "미니맵에 해류 화살표를 깝니다. 미니맵 오른쪽 위 「류」 단추와 같습니다."));
 
         // 애드온은 아직 만드는 중이라 개발 창 「애드온」 탭에서만 켠다(DevDialog).
 
@@ -358,8 +376,9 @@ public sealed class ModDialog : GameWindow
             + " 끄면 묻지 않고 안 빌린 것으로 넘어갑니다 — 배를 이미 갖추고 있어 물음이 성가실 때 씁니다.",
             images: ["lend-ships-1.png", "lend-ships-2.png"]));
 
-        // 리디바탕 글꼴 — 윈도 글꼴로 찍는 창 글씨를 리디바탕으로.
-        font.Children.Add(Toggle("리디바탕 글꼴", GameSettings.RidiFont,
+        // 리디바탕 글꼴 — 윈도 글꼴로 찍는 창 글씨를 리디바탕으로. 「폰트」 탭을 없애고 「UI」로 옮겼다(요청).
+        // 리디바탕은 한글 글꼴이라 일본어에서는 줄을 안 낸다.
+        if (UiFont.Supported) ui.Children.Add(Toggle("리디바탕 글꼴", GameSettings.RidiFont,
             on => { GameSettings.RidiFont = on; UiFont.Refresh(); },
             "원본에 없는 것입니다 — 게임 비트맵 글꼴이 아니라 윈도 글꼴로 찍는 글씨(이 모드 창, 향상된 힌트 보기, 교역소 숫자 따위)를"
             + " 리디바탕(명조)으로 바꿉니다. 게임 비트맵 글씨는 그대로입니다. 켜고 끄면 떠 있는 창에도 곧바로 듭니다."
@@ -464,9 +483,9 @@ public sealed class ModDialog : GameWindow
             + " 교역소 · 보급 · 전리품 · 약탈에서 「중량을 초과하고 있습니다」로 막히지 않고, 짐 덜기 창도 무게 때문에는 안 뜹니다."
             + " 용량(통 수)과 대포 수 한도는 그대로입니다."));
 
-        // 소지금 상한 10배 — 백만 닢 대신 천만 닢에서 자른다.
-        rows.Children.Add(Toggle("소지금 상한 10배", GameSettings.RichCap, on => GameSettings.RichCap = on,
-            "원본과 다릅니다 — 소지금과 저금의 상한이 1,000,000닢에서 10,000,000닢으로 늘어납니다."
+        // 소지금 상한 100배 — 백만 닢 대신 일억 닢에서 자른다.
+        rows.Children.Add(Toggle("소지금 상한 100배", GameSettings.RichCap, on => GameSettings.RichCap = on,
+            "원본과 다릅니다 — 소지금과 저금의 상한이 1,000,000닢에서 100,000,000닢으로 늘어납니다."
             + " 끄면 원본대로 백만 닢에서 잘립니다 — 백만 닢이 넘는 돈을 가진 채 끄면 그 돈이 백만 닢으로 줄어들 수 있습니다."));
 
         // 장기 휴양 120개월 — 자택에서 한 번에 열 해까지 쉰다.
@@ -547,6 +566,7 @@ public sealed class ModDialog : GameWindow
         lab.Children.Add(Toggle("뭍 자동이동", GameSettings.LandAutoWalk, on => GameSettings.LandAutoWalk = on,
             "원본에 없는 것입니다 — 뭍에 올라 있을 때 발견물 지도를 열고 발견물 점에 마우스를 올리면 점에 흰 테두리가 생깁니다."
             + " 그 점을 오른쪽 단추로 누르면 지도가 닫히고 그 자리까지 뭍길을 찾아 저절로 걸어갑니다(바다 자동항해와 같은 마디 따라가기)."
+            + " 세계지도 창에서도 빈 곳을 오른쪽 단추로 눌러 「여기로 자동이동」을 고르면 그 자리까지 걸어갑니다."
             + " 길을 못 찾거나 바다에 있으면 아래 줄에 알립니다. 사건이 나면 멈춥니다."));
 
         lab.Children.Add(Toggle("녹화용 창 합치기", GameSettings.CaptureMirror, on => GameSettings.CaptureMirror = on,
@@ -558,6 +578,11 @@ public sealed class ModDialog : GameWindow
             + " 켜면 배를 늘 화면 한가운데에 두고 지도가 배를 따라 실시간으로 흐릅니다. 뭍에서 말로 다닐 때도 같습니다."));
         hires.Children.Add(SeaControls(options));
         hires.Children.Add(HiResSeaControls(options));
+#if !ANDROID   // 안드로이드: 대항해시대4 지도 그림은 넣지 않는다(사용자 결정 — GL 지도가 이 그림을 그리지 않는다)
+        // 대항해시대4 지도 그림 — 두 게임 지도가 같은 2500x1250 격자라 그림만 갈아 끼운다.
+        hires.Children.Add(Toggle("대항해시대4 지도 그림", options.Dk4MapArtOn(), options.SetDk4MapArt,
+            "세계지도를 대항해시대4 지도 그림으로 그립니다. 처음 켤 때 지도 파일을 내려받습니다. 지나갈 수 있는 곳은 그대로입니다"));
+#endif
         hires.Children.Add(Toggle("뭍 세부 질감", options.LandDetailOn(), options.SetLandDetail,
             "지도를 키웠을 때 원본 도트는 그대로 두고, 지형마다 화면 해상도의 잔무늬를 얇게 얹습니다 —"
             + " 사막은 모래 결, 산은 바위 결, 숲은 잎 덩이, 평지는 풀 결. 도시·발견물 그림과 물은 건드리지 않습니다."
@@ -580,6 +605,7 @@ public sealed class ModDialog : GameWindow
             i => GameSettings.CityPicZoom = GameSettings.CityPicZoomChoices[i],
             "모드 「도시 그림 크게」에서 도시 그림을 보통 크기의 몇 배로 띄울지 고릅니다."));
         hires.Children.Add(CityUpscaleControls());
+        hires.Children.Add(PortraitUpscaleControls());
 #endif
         hires.Children.Add(Toggle("선박 업스케일링", GameSettings.ShipUpscale,
             on =>
@@ -597,11 +623,12 @@ public sealed class ModDialog : GameWindow
         // 작위 — 공적 · 작위 · 혜택.
         lab.Children.Add(Toggle("작위", GameSettings.Nobility, on => GameSettings.Nobility = on,
             "원본에 없는 것입니다 — 발견물을 보고할 때마다 공적(힌트 등급 x 10)이 쌓이고, 교역소 「투자」로도 1000닢마다 공적 1 이 쌓입니다. 공적이 차면 술집에서"
-            + " 「본국 왕궁에서 찾는다」는 말을 듣습니다. 본국 수도 왕궁에 들면 국왕이 작위를 내립니다(기사 · 남작 · 자작 · 백작 · 후작 · 공작 · 대공)."
+            + " 「본국 왕궁에서 찾는다」는 말을 듣습니다. 본국 수도 왕궁에 들면 국왕이 작위를 내립니다(향사 · 훈작사 · 기사 · 남작 · 자작 · 백작 · 후작 · 공작 · 대공)."
             + " 작위마다 패시브 혜택이 붙고 쌓입니다 — "
-            + string.Join(", ", Engine.Town.Passives.All.Where(p => p.Rank > 0).Select(p => $"{Engine.Town.Nobility.Names[p.Rank]}: {p.Name}")) + "."
+            + string.Join(", ", Engine.Town.Passives.All.Where(p => p.Rank > 0).Select(p => $"{Engine.Town.Nobility.Names[p.Rank]}: {p.Name}"))
+            + $", {Engine.Town.Nobility.Names[Engine.Town.Nobility.MaxRank]}: {Engine.Town.Nobility.GrandPerk}(말을 몰라도 어느 도시에서나 언어 1 로 대화합니다)."
             + " 패시브는 도구 앱 「요소 → 패시브」에서 만들고 고칩니다."
-            + " 자택 「보관」 창의 「넓히기」로 작위 하나마다 한 번, 보관함을 20칸 넓힙니다(k 번째 넓히기는 작위 k 와 금화 k x 10만닢 — 대공이면 239칸)."
+            + " 자택 「보관」 창의 「넓히기」로 향사 · 기사부터 공작까지 작위 하나마다 한 번, 보관함을 20칸 넓힙니다(k 번째 넓히기는 금화 k x 10만닢 — 공작이면 239칸, 훈작사는 넓히기가 없습니다)."
             + " 넓히기마다 먼저 조합 「의뢰」로 목재 100통을 실어 와야 합니다(작위를 받으면 조합에 의뢰가 나옵니다)."
             + " 인물정보에 작위와 공적, 「작위」 단추가 나옵니다."));
 
@@ -682,17 +709,28 @@ public sealed class ModDialog : GameWindow
             "원본에 없는 것입니다(운하는 1914년) — 파나마 바로 옆 지협에 두 칸 폭의 바닷길을 뚫어, 카리브해에서 태평양으로"
             + " 배로 곧장 지나갈 수 있게 합니다. 남아메리카 끝을 돌아가지 않아도 됩니다."));
 
+        // 해적 국가 나소 — 바하마에 해적 공화국의 나소를 세운다(요청).
+        general.Children.Add(Toggle("해적 국가 나소", GameSettings.PirateHaven,
+            on => { GameSettings.PirateHaven = on; WorldMapWindow.Current?.RefreshFoundedCities(); },
+            "원본에 없는 것입니다 — 바하마 뉴프로비던스 섬(플로리다 남동쪽, 쿠바 북쪽)에 해적 공화국의 근거지 나소가 지도에 나타납니다."
+            + " 누구나 드나들 수 있고, 총독부의 에드워드 티치(검은수염)에게 「해적 가담」을 하면 국적이 해적 공화국이 되고 자택이 나소로 옮겨집니다."
+            + " 그 대신 항구를 가진 모든 나라와 적대가 되고, 모든 나라의 모든 후원자가 수배를 내려 추격대와 현상금 사냥꾼이 쫓아옵니다."
+            + " 원래 나라로 돌아가려면 그 나라 왕궁에서 망명해야 합니다 — 수배가 풀리고 적대도 처음으로 돌아갑니다.",
+            images: ["pirate-haven.png"]));
+
         // 모든 도시 등장 — 신대륙 식민 도시를 등장 연도와 상관없이 다 세운다(건의).
         general.Children.Add(Toggle("모든 도시 등장", GameSettings.AllCities,
             on => { GameSettings.AllCities = on; WorldMapWindow.Current?.RefreshFoundedCities(); },
-            "원본에 없는 것입니다 — 아메리카 등 나중에 생기는 신도시를 등장 연도와 상관없이 모두 지도에 세웁니다."
+            "원본에 없는 것입니다 — 아메리카 등 나중에 생기는 신도시를 등장 연도와 상관없이 모두 지도에 나타나게 합니다."
             + " 끄면 원래 등장 연도대로 돌아가는데, 켜 둔 동안 등장 연도가 된 도시는 그대로 남습니다."
-            + " 멕시코는 아스텍 이벤트로만 섭니다."));
+            + " 멕시코는 아스텍 이벤트로만 나타납니다."));
 
         // 교역품별 시세 — 도시마다 물건마다 시세를 따로 둔다. 시세 꼼수를 막으려고 켠 채로 시작한다.
         general.Children.Add(Toggle("교역품별 시세", GameSettings.GoodsMarkets, on => GameSettings.GoodsMarkets = on,
             "원본과 다릅니다 — 도시마다 교역품마다 시세를 따로 둡니다. 팔면 그 물건 시세만 내려가고 사면 오르며,"
             + " 매달 100% 쪽으로 남은 차이의 1/5 씩 돌아옵니다(10%~250%). 금 · 은도 그 물건 시세를 탑니다."
+            + " 도시마다 판 개수도 셉니다 — 많이 풀릴수록 그 물건 값이 내려가(규모 2 도시는 500개, 규모 4 도시는 1750개에 절반)"
+            + " 매달 1/6 씩 팔려 나가 돌아옵니다."
             + " 아이템 · 조선소 · 술집이 따르는 도시 물가는 거래로 움직이지 않습니다."
             + " 원본은 거래가 도시 시세 하나를 밀어, 값이 고정인 금 · 은을 팔아 시세를 1 까지 떨어뜨리면 아이템 · 개조가 거의 공짜였습니다. 기본은 켜져 있습니다."));
         general.Children.Add(Select("교역품 값 배율",
@@ -829,6 +867,8 @@ public sealed class ModDialog : GameWindow
         // 닫기는 게임 띠 단추다 — 설정·단축키 창과 같이 원본 단추 결로 맞춘다.
         buttons.Children.Add(new GameButton("닫기", Close, width: 110));
 
+        // 설명 칸 · 찾기 판의 스크롤바도 창 색에 맞춘다(요청).
+        this.DarkScrollBars();
         var title = GameUi.TitleBar("모드", Close);
         GameUi.EnableDrag(this, title);
 
@@ -864,7 +904,6 @@ public sealed class ModDialog : GameWindow
         pages.Children.Add(hires);
         pages.Children.Add(ui);
         pages.Children.Add(extra);
-        pages.Children.Add(font);
         pages.Children.Add(character);
         pages.Children.Add(discovery);
         pages.Children.Add(save);
@@ -875,7 +914,6 @@ public sealed class ModDialog : GameWindow
         hires.Visibility = Visibility.Hidden;
         ui.Visibility = Visibility.Hidden;
         extra.Visibility = Visibility.Hidden;
-        font.Visibility = Visibility.Hidden;
         character.Visibility = Visibility.Hidden;
         discovery.Visibility = Visibility.Hidden;
         save.Visibility = Visibility.Hidden;
@@ -906,10 +944,8 @@ public sealed class ModDialog : GameWindow
 
         var tabs = Tabs(
         [
-            ("권장", preset), ("편의성", rows), ("정보", info), ("미니맵", mini), ("고해상도", hires), ("UI", ui),
+            ("권장", preset), ("편의성", rows), ("정보", info), ("지도", mini), ("고해상도", hires), ("UI", ui),
             ("추가 기능", extra),
-            // 리디바탕은 한글 글꼴이라 일본어에서는 탭을 안 낸다
-            .. (UiFont.Supported ? new[] { ("폰트", font) } : Array.Empty<(string, StackPanel)>()),
             ("캐릭터", character), ("발견물", discovery), ("저장", save), ("일반", general), ("실험", lab),
         ]);
         BuildSearchIndex();
@@ -1390,10 +1426,11 @@ public sealed class ModDialog : GameWindow
     /// </summary>
     private static readonly string[] PresetPowerUp =
     [
-        "중량 없음", "소지금 상한 10배", "장기 휴양 120개월", "적하 시세 순위", "배 속도", "발견물 수",
+        "중량 없음", "소지금 상한 100배", "장기 휴양 120개월", "적하 시세 순위", "배 속도", "발견물 수",
         "향상된 힌트 보기", "향상된 후원자 정보", "향상된 인물정보 목록", "부하 해고", "직업 누르면 다시 굴림",
         "향상된 NPC 이동", "추가 발견물", "도시 자동저장", "교역품별 시세", "도시 투자 성장", "조선소 특별주문",
         "새 발견물 동영상", "작위", "하드코어 모드", "제노바 · 잉글랜드 국적", "망명", "추가 선박", "향상된 연표",
+        "해적 국가 나소",
     ];
 
     /// <summary>
@@ -1416,11 +1453,12 @@ public sealed class ModDialog : GameWindow
             + " 스핑크스 퀴즈 도우미 · 수에즈 운하를 켭니다. 정보 등급은 상세, 출입 일수는 1일입니다."
             + " 스스로 알아내는 재미는 줄어듭니다.",
             [.. PresetBase, .. PresetLook, .. PresetMore, .. PresetFast], PresetNever, [("정보 등급", 2), ("출입 일수", 0)]),
-        new("파워업키트", "원본 게임에 규칙과 갈래를 더해 즐깁니다. 중량 없음 · 소지금 상한 10배 · 장기 휴양 120개월,"
+        new("파워업키트", "원본 게임에 규칙과 갈래를 더해 즐깁니다. 중량 없음 · 소지금 상한 100배 · 장기 휴양 120개월,"
             + " 적하 시세 순위 · 교역품별 시세 · 도시 투자 성장 · 조선소 특별주문, 작위 · 부하 해고 · 직업 누르면 다시 굴림,"
             + " 추가 발견물 · 추가 선박 · 새 발견물 동영상 · 향상된 NPC 이동, 보기 좋은 목록 창(힌트 · 후원자 · 인물정보), 배 속도 · 발견물 수,"
             + " 도시 자동저장, 하드코어 모드를 켭니다. 출입 일수는 5일입니다. 이미 켜 둔 다른 옵션은 그대로 둡니다."
-            + " 새 주인공은 제노바 · 잉글랜드 국적도 고를 수 있고, 리스본 · 세비야 · 런던 왕궁과 제노바 총독부에서 망명할 수 있습니다.",
+            + " 새 주인공은 제노바 · 잉글랜드 국적도 고를 수 있고, 리스본 · 세비야 · 런던 왕궁과 제노바 총독부에서 망명할 수 있습니다."
+            + " 바하마에 해적 공화국의 나소도 나타납니다.",
             // 켜기만 하고 끄는 것은 없다 — 이미 켜 둔 옵션은 그대로 둔다(사용자, 2026-10-18).
             PresetPowerUp, [],
             [("출입 일수", 4)]),
@@ -1576,6 +1614,17 @@ public sealed class ModDialog : GameWindow
         row.PreviewMouseLeftButtonDown += (_, _) => Show();
     }
 
+    /// <summary>탭 안 묶음의 머리 줄(「지도」 탭의 「세계지도」 · 「미니맵」) — 밑에 오는 줄들이 이 묶음에 든다.</summary>
+    private static Border GroupHead(string title) => new()
+    {
+        Background = new SolidColorBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)),
+        BorderBrush = GameUi.Edge,
+        BorderThickness = new Thickness(0, 0, 0, 1),
+        Padding = new Thickness(6, 2, 6, 2),
+        Margin = new Thickness(0, 10, 0, 0),
+        Child = new TextBlock { Text = title, Foreground = GameUi.Text, FontWeight = FontWeights.Bold, FontSize = 14 },
+    };
+
     /// <summary>켜고 끄는 줄 하나.</summary>
     private CheckBox Toggle(string label, bool on, Action<bool> set, string tip, IReadOnlyList<string>? images = null)
     {
@@ -1654,8 +1703,9 @@ public sealed class ModDialog : GameWindow
                 if (on) WorldMapWindow.Current?.StartCityUpscale();
             },
             "원본에 없는 것입니다 — 도시 그림을 원본 400x320 도트 대신, 업스케일 모델(Rebout Blend 4x)로 네 배 키운 그림으로 그립니다."
-            + " 건물 윤곽이 매끈해지고 시가지 · 땅의 잔무늬는 붓질처럼 풀립니다. 그림은 이 PC 에서 게임을 켜 둔 동안 뒤에서 한 장씩 만들어"
-            + " 쌓아 둡니다(한 장에 수십 초, 처음 켤 때 모델 64MB 를 받습니다). 입항한 도시는 먼저 만들고, 다 되면 그 자리에서 바뀝니다."
+            + " 건물 윤곽이 매끈해지고 시가지 · 땅의 잔무늬는 붓질처럼 풀립니다. 켜면 미리 키워 둔 그림을 뒤에서 한 장씩 받습니다(한 장에 3~4MB, 모두 800MB 쯤 — 입항한 도시를 먼저 받습니다)."
+            + " 받을 수 없는 그림(커스텀 팩 따위)만 이 PC 에서 게임을 켜 둔 동안 뒤에서 한 장씩 만들어 쌓아 둡니다(한 장에 수십 초,"
+            + " 처음 만들 때 모델 64MB 를 받습니다). 다 되면 그 자리에서 바뀝니다."
             + " 만드는 동안 게임이 느려질 수 있습니다 — 끄면 멈추고, 다시 켜면 남은 것부터 이어서 만듭니다. 진행은 아래 줄에 보입니다."
             + " 「도시 그림 크게」와 함께 쓰면 좋습니다.");
 
@@ -1691,10 +1741,11 @@ public sealed class ModDialog : GameWindow
             {
                 { Downloading: true } => Local.Helpers.Lang.T("모델(64MB)을 받는 중입니다..."),
                 { Failed: true } => Local.Helpers.Lang.T("모델을 열지 못했습니다."),
-                { Total: 0 } => Local.Helpers.Lang.T("게임을 시작하면 뒤에서 만들기 시작합니다."),
-                { Filling: true } => Local.Helpers.Lang.T($"{p.Checked}/{p.Total}장 · 이번에 {p.Made}장 만듦")
+                { Total: 0 } => Local.Helpers.Lang.T("게임을 시작하면 뒤에서 받기 시작합니다."),
+                { Filling: true } => Local.Helpers.Lang.T($"{p.Checked}/{p.Total}장 · 이번에 {p.Made}장 받음 · 만듦")
                     + (Local.Helpers.CityUpscale.OnGpu is { } gpu ? (gpu ? " · GPU" : " · CPU") : "")
-                    + (p.Busy ? Local.Helpers.Lang.T(" — 만드는 중(게임이 느려질 수 있습니다)") : ""),
+                    + (Local.Helpers.CityUpscale.Fetching ? Local.Helpers.Lang.T(" — 받는 중")
+                       : p.Busy ? Local.Helpers.Lang.T(" — 만드는 중(게임이 느려질 수 있습니다)") : ""),
                 _ when p.Checked >= p.Total => Local.Helpers.Lang.T($"{p.Total}장 모두 준비됐습니다."),
                 _ => Local.Helpers.Lang.T($"{p.Checked}/{p.Total}장 · 멈춤"),
             };
@@ -1711,6 +1762,60 @@ public sealed class ModDialog : GameWindow
         var group = new StackPanel();
         group.Children.Add(box);
         group.Children.Add(line);
+        return group;
+    }
+#endif
+
+#if !ANDROID
+    /// <summary>
+    /// 초상화 업스케일링 켜기와 그 밑의 받기 진행 줄 — 도시 그림 업스케일링처럼 미리 키운 그림을 받는다(<see cref="Local.Helpers.PortraitUpscale"/>).
+    /// </summary>
+    private UIElement PortraitUpscaleControls()
+    {
+        var box = Toggle("초상화 업스케일링", GameSettings.PortraitUpscale,
+            on =>
+            {
+                GameSettings.PortraitUpscale = on;
+                if (on) Local.Helpers.PortraitUpscale.Start(retry: true);
+            },
+            "원본에 없는 것입니다 — 인물 초상화를 원본 80x96 도트 대신, 업스케일 모델(Rebout Blend 4x)로 네 배 키운 그림으로 겁니다."
+            + " 켜면 미리 키워 둔 그림을 뒤에서 받습니다(모두 90MB 쯤). 넣거나 바꾼 얼굴은 도트 그대로입니다."
+            + " 이미 떠 있는 얼굴은 창을 다시 열면 바뀝니다.");
+
+        var text = new TextBlock
+        {
+            Foreground = GameUi.Text, Opacity = 0.8, FontSize = 13, Margin = new Thickness(22, 0, 0, 4),
+            TextWrapping = TextWrapping.Wrap,
+        };
+
+        void Refresh()
+        {
+            bool on = box.IsChecked == true;
+            text.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+            if (!on) return;
+            var p = Local.Helpers.PortraitUpscale.Progress;
+            text.Text = p switch
+            {
+                { Total: > 0 } when p.Got >= p.Total => Local.Helpers.Lang.T($"{p.Total}장 모두 준비됐습니다."),
+                { Running: true, Total: > 0 } => Local.Helpers.Lang.T($"{p.Got}/{p.Total}장 — 받는 중"),
+                { Running: true } => Local.Helpers.Lang.T("목록을 받는 중입니다…"),
+                { Failed: true } => Local.Helpers.Lang.T("그림을 받지 못했습니다. 다시 켜면 이어서 받습니다."),
+                _ => Local.Helpers.Lang.T($"{p.Got}/{p.Total}장 · 멈춤"),
+            };
+        }
+
+        var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        timer.Tick += (_, _) => Refresh();
+        box.Checked += (_, _) => Refresh();
+        box.Unchecked += (_, _) => Refresh();
+        text.Loaded += (_, _) => { Refresh(); timer.Start(); };
+        Closed += (_, _) => timer.Stop();
+        if (GameSettings.PortraitUpscale) Local.Helpers.PortraitUpscale.Start();
+        Refresh();
+
+        var group = new StackPanel();
+        group.Children.Add(box);
+        group.Children.Add(text);
         return group;
     }
 #endif
@@ -1785,7 +1890,7 @@ public sealed class ModDialog : GameWindow
         line.Children.Add(slider);
         line.Children.Add(value);
         Watch(line, "해류 결", "고해상도 바다에서 해류를 보이는 결과 띠의 짙기입니다. 해류가 흐르는 쪽으로 결이 늘어지고 셀수록 또렷합니다."
-            + " 0% 면 잔물결만 해류를 따라 흐르고 결은 안 섭니다. 고해상도 바다를 켜야 조절할 수 있습니다.");
+            + " 0% 면 잔물결만 해류를 따라 흐르고 결은 생기지 않습니다. 고해상도 바다를 켜야 조절할 수 있습니다.");
 
         var group = new StackPanel();
         group.Children.Add(box);

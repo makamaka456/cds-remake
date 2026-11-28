@@ -300,8 +300,10 @@ public sealed class Player
     /// <remarks>
     /// 원본은 나쁜 짓(해적질·약탈·흥정)으로 올리고, 매달 1일에 30 씩 깎는다(<c>0x0047CFD0</c>,
     /// <see cref="InfamyDecayPerMonth"/>).
+    /// 원본은 <c>0x004800E0</c> 이 어느 길로 오르내리든 0..99999 로 자르므로, 값을 넣을 때 여기서 자른다.
     /// </remarks>
-    public int Infamy { get; set; }
+    public int Infamy { get => _infamy; set => _infamy = Math.Clamp(value, 0, MaxRenown); }
+    private int _infamy;
 
     /// <summary>
     /// 지구를 몇 바퀴 돌았는가(<c>0x005B63D0</c> = 제독 <c>+0x330</c>) — 동으로 돌면 +1, 서로 돌면 −1 이다.
@@ -430,6 +432,15 @@ public sealed class Player
     /// <summary>그 언어의 자리.</summary>
     public int TongueOf(string language) => _tongues.GetValueOrDefault(language);
 
+    /// <summary>
+    /// 대화에서 알아듣는 그 언어의 자리 — 제 자리에 바닥(<see cref="TongueFloor"/>)을 친 것. 모드 「작위」 대공이면 어느 말이든
+    /// 적어도 1 로 대화한다(요청). 배우기 · 물려주기 · 능력치 창은 제 자리(<see cref="TongueOf"/>)를 그대로 본다.
+    /// </summary>
+    public int SpeaksOf(string language) => Math.Max(TongueOf(language), TongueFloor(this));
+
+    /// <summary>대화 언어의 바닥. 설정은 Game 쪽에 있어 판이 이 물음을 걸어 둔다.</summary>
+    public static Func<Player, int> TongueFloor { get; set; } = _ => 0;
+
     /// <summary>언어 자리를 박는다.</summary>
     public void SetTongue(string language, int level) =>
         _tongues[language] = Math.Clamp(level, 0, Skill.MaxLevel);
@@ -465,8 +476,11 @@ public sealed class Player
     /// 항구에서 발견물을 <b>발표</b>하면 오른다 — 그 발견물의 보수를 70 으로 나눈 만큼이고
     /// 적어도 10 이다(<c>0x0047E849</c>). <see cref="StartingFame"/> 이면 여든한 명 가운데
     /// 열몇이 만나 주고, 알릴수록 문이 열린다.
+    /// 원본은 <c>0x004800E0</c> 이 어느 길로 오르내리든 0..99999 로 자른다 — 발견물 발표·전투처럼
+    /// 따로 자르지 않던 자리도 여기서 잘리게 한다(10만을 넘었다가 사건에서 99999 로 떨어지던 것).
     /// </remarks>
-    public int Fame { get; set; }
+    public int Fame { get => _fame; set => _fame = Math.Clamp(value, 0, MaxRenown); }
+    private int _fame;
 
     /// <summary>지금 날짜. 기술을 배우면 그만큼 달이 넘어간다.</summary>
     public DateTime Date { get; private set; }
@@ -869,7 +883,7 @@ public sealed class Player
     public int NobleRank { get; private set; }
 
     /// <summary>작위를 적는다.</summary>
-    public void SetNobleRank(int rank) => NobleRank = Math.Clamp(rank, 0, 7);
+    public void SetNobleRank(int rank) => NobleRank = Math.Clamp(rank, 0, 9);
 
     private readonly Dictionary<int, long> _invested = [];
 
@@ -1045,14 +1059,14 @@ public sealed class Player
     /// 돈을 더하는 자리(<c>0x0047CBC0</c> 소지금 · <c>0x0047CC00</c> 저금)가 둘 다
     /// <c>0x0049E5A0(지금, 더할값, 0, 0xF4240)</c> 으로 0~1000000 사이에 가둔다.
     /// 넘치면 "금화는 더 이상 늘릴 수 없습니다"(<c>0x0055A488</c>) 가 뜬다.
-    /// 모드 「소지금 상한 10배」(<see cref="RichCap"/>)면 천만 닢이다.
+    /// 모드 「소지금 상한 100배」(<see cref="RichCap"/>)면 일억 닢이다.
     /// </remarks>
-    public static int MaxGold => RichCap() ? BaseMaxGold * 10 : BaseMaxGold;
+    public static int MaxGold => RichCap() ? BaseMaxGold * 100 : BaseMaxGold;
 
     /// <summary>원본의 소지금 · 저금 위쪽 끝(<c>0xF4240</c>).</summary>
     public const int BaseMaxGold = 1_000_000;
 
-    /// <summary>모드 「소지금 상한 10배」가 켜졌는지. 설정은 Game 쪽에 있어 판이 이 물음을 걸어 둔다.</summary>
+    /// <summary>모드 「소지금 상한 100배」가 켜졌는지. 설정은 Game 쪽에 있어 판이 이 물음을 걸어 둔다.</summary>
     public static Func<bool> RichCap { get; set; } = () => false;
 
     /// <summary>
@@ -2348,7 +2362,8 @@ public sealed class Player
     /// <param name="Sponsor">후원자 이름.</param>
     /// <param name="City">계약을 맺었던 도시.</param>
     /// <param name="DueOn">원래 계약의 기한. 이 날이 지나야 추격이 시작된다(후원자 <c>+0x30</c> 남은 날수 ≤ 0).</param>
-    public readonly record struct Betrayal(string Sponsor, string City, DateTime DueOn);
+    /// <param name="Spent">그 후원자가 추격대에 쓴 돈(닢) — 추격대를 물리칠 때마다 늘고, 재력을 넘으면 추격을 그만둔다(요청).</param>
+    public readonly record struct Betrayal(string Sponsor, string City, DateTime DueOn, int Spent = 0);
 
     private readonly Dictionary<string, Betrayal> _betrayals = [];
 
@@ -2361,6 +2376,14 @@ public sealed class Player
     /// <summary>후원자를 배신했다고 적는다.</summary>
     public void Betray(string sponsor, string city, DateTime dueOn) =>
         _betrayals[sponsor] = new Betrayal(sponsor, city, dueOn);
+
+    /// <summary>그 후원자가 추격대 하나를 잃었다 — 쓴 돈을 더하고 모두 얼마 썼는지 돌려준다. 배신이 없으면 0.</summary>
+    public int SpendOnChase(string sponsor, int cost)
+    {
+        if (!_betrayals.TryGetValue(sponsor, out var b)) return 0;
+        _betrayals[sponsor] = b with { Spent = b.Spent + cost };
+        return b.Spent + cost;
+    }
 
     /// <summary>결판이 났다 — 배신 표시를 지운다.</summary>
     public void SettleBetrayal(string sponsor) => _betrayals.Remove(sponsor);
@@ -2429,7 +2452,7 @@ public sealed class Player
 
     /// <summary>예금을 그 몫만 남기고 잃는다(도둑 — <c>0x00450060</c> 은 30% 만 남긴다).</summary>
     public void LoseSavings(int keepPercent) =>
-        Savings = Math.Clamp(Savings * Math.Clamp(keepPercent, 0, 100) / 100, 0, MaxGold);
+        Savings = (int)Math.Clamp((long)Savings * Math.Clamp(keepPercent, 0, 100) / 100, 0, MaxGold);
 
     /// <summary>자택 보관 칸에서 한 칸을 잃는다.</summary>
     public void LoseStored(int index)
@@ -3173,8 +3196,11 @@ public sealed class Player
         }
     }
 
-    /// <summary>짐 칸 수. <b>함대 통틀어</b> 여덟이다 — 배마다가 아니다(<c>0x004B5780</c>).</summary>
-    public const int CargoSlots = 8;
+    /// <summary>
+    /// 짐 칸 수. <b>함대 통틀어</b>다 — 배마다가 아니다. 원본은 여덟(<c>0x004B5780</c>)인데, 소도시는 50 · 100 개씩 팔아
+    /// 금방 칸이 차서 열로 늘렸다(요청, 버그 리포트 #69). 세이브는 줄 목록이라 형식은 그대로다.
+    /// </summary>
+    public const int CargoSlots = 10;
 
     private readonly List<Cargo> _cargo = [];
 
@@ -3320,6 +3346,44 @@ public sealed class Player
         }
     }
 
+    /// <summary>
+    /// 도시마다 교역품을 판 개수(모드 「교역품별 시세」) — 열쇠는 <see cref="GoodsKey"/>, 값은 개수다. 많이 풀릴수록 그 도시의
+    /// 그 물건 값이 내려가고(Engine.Market.TradePost.GlutPct), 달마다 1/6 씩(적어도 1) 팔려 나가 줄어든다(요청).
+    /// </summary>
+    private readonly Dictionary<int, int> _goodsSold = [];
+
+    public IReadOnlyDictionary<int, int> GoodsSold => _goodsSold;
+
+    /// <summary>그 도시에 그 교역품이 풀려 있는 개수.</summary>
+    public int GoodsSoldOf(int city, int kind) => _goodsSold.TryGetValue(GoodsKey(city, kind), out int v) ? v : 0;
+
+    /// <summary>그 도시에 그 교역품을 판 개수를 더한다.</summary>
+    public void AddGoodsSold(int city, int kind, int count)
+    {
+        if (city < 0 || kind < 0 || count <= 0) return;
+        int key = GoodsKey(city, kind);
+        _goodsSold[key] = (int)Math.Min(int.MaxValue, (long)_goodsSold.GetValueOrDefault(key) + count);
+    }
+
+    /// <summary>한 달 지남 — 풀린 개수가 1/6 씩(적어도 1) 줄어든다. 반년이면 거의 다 팔려 나간다.</summary>
+    public void DecayGoodsSold()
+    {
+        foreach (var (key, v) in _goodsSold.ToList())
+        {
+            int now = v - Math.Max(1, v / 6);
+            if (now <= 0) _goodsSold.Remove(key);
+            else _goodsSold[key] = now;
+        }
+    }
+
+    /// <summary>판 개수를 통째로 박는다 — 적어 둔 판을 열 때 쓴다.</summary>
+    public void RestoreGoodsSold(IReadOnlyDictionary<int, int>? saved)
+    {
+        _goodsSold.Clear();
+        foreach (var (key, v) in saved ?? new Dictionary<int, int>())
+            if (v > 0) _goodsSold[key] = v;
+    }
+
     /// <summary>교역품별 시세를 통째로 박는다 — 적어 둔 판을 열 때 쓴다.</summary>
     public void RestoreGoodsRates(IReadOnlyDictionary<int, int>? saved)
     {
@@ -3327,6 +3391,14 @@ public sealed class Player
         foreach (var (key, v) in saved ?? new Dictionary<int, int>())
             if (v != ParRate) _goodsRates[key] = Math.Clamp(v, MinGoodsRate, MaxGoodsRate);
     }
+
+    /// <summary>
+    /// 부관이 항구에서 「마을정보」를 귀띔한 마지막 달(해 x 12 + 달). 0 이면 아직 안 했다 — 원본에 없는 칸이다(요청).
+    /// </summary>
+    public int CityInfoTipMonth { get; private set; }
+
+    /// <summary>「마을정보」 귀띔한 달을 적는다.</summary>
+    public void SetCityInfoTipMonth(int monthKey) => CityInfoTipMonth = Math.Max(0, monthKey);
 
     /// <summary>시세를 마지막으로 흔든 달(해 x 12 + 달). 0 이면 아직 안 셌다 — 지금 달부터 센다.</summary>
     public int RatesMonth { get; private set; }
@@ -3720,8 +3792,11 @@ public sealed class Player
     /// 개조로 는 필요승원(<see cref="Ship.Crew"/>)이 아니라 선체의 처음 필요승원(<see cref="Hull.Crew"/>)을 쓴다.
     /// 등록해 넣은 배가 최대 승원을 적었으면(<see cref="Hull.MaxCrew"/>, 버그 리포트 #18) 그 값이다 — 필요승원보다 작지는 않다.
     /// </remarks>
-    public static int MaxCrewOf(Ship ship) =>
-        ship.Hull.MaxCrew > 0 ? Math.Max(ship.Hull.MaxCrew, ship.Hull.Crew) : ship.Hull.Crew * 5;
+    public static int MaxCrewOf(Ship ship) => MaxCrewOf(ship.Hull);
+
+    /// <summary>그 선체로 지은 배에 태울 수 있는 끝 — 조선소 「선체종류 선택」 표의 최대승원 칸도 이 값이다.</summary>
+    public static int MaxCrewOf(Hull hull) =>
+        hull.MaxCrew > 0 ? Math.Max(hull.MaxCrew, hull.Crew) : hull.Crew * 5;
 
     /// <summary>
     /// 선원을 배마다 고르게 나눈다(<c>0x004744F0</c>) — 한 명씩, 최대에 안 찬 배 가운데

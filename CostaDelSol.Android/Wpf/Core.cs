@@ -315,6 +315,10 @@ namespace System.Windows
         public static void RegisterClassHandler(Type type, RoutedEvent e, Delegate handler) =>
             ClassHandlers.Add((type, e, handler));
 
+        /// <summary>처리된 일에도 부를지(<paramref name="handledEventsToo"/>)는 가리지 않는다 — WpfLite 의 클래스 처리기는 늘 먼저 불린다.</summary>
+        public static void RegisterClassHandler(Type type, RoutedEvent e, Delegate handler, bool handledEventsToo) =>
+            ClassHandlers.Add((type, e, handler));
+
         public static RoutedEvent RegisterRoutedEvent(string name, RoutingStrategy strategy, Type handler, Type owner) => new(name);
     }
 
@@ -342,7 +346,17 @@ namespace System.Windows
         public Visibility Visibility
         {
             get => _visibility;
-            set { if (_visibility == value) return; _visibility = value; WpfHost.Touch(); OnVisibilityChanged(value); IsVisibleChanged?.Invoke(this, new DependencyPropertyChangedEventArgs()); }
+            set
+            {
+                if (_visibility == value) return;
+                bool was = IsVisible;
+                _visibility = value;
+                WpfHost.Touch();
+                OnVisibilityChanged(value);
+                // WPF 처럼 실제로 보이는지(IsVisible)가 바뀔 때만 알린다 — 아직 안 띄운 창 안에서 Visibility 를 바꿔도 부르지 않는다
+                // (원본 v1.2.41 발견물 지도가 만드는 중에 이 알림을 받아 빈 칸을 읽고 터졌다).
+                if (was != IsVisible) IsVisibleChanged?.Invoke(this, new DependencyPropertyChangedEventArgs());
+            }
         }
 
         public bool IsVisible
@@ -781,7 +795,11 @@ namespace System.Windows
         public DependencyProperty? Property { get; set; }
         public object? Value { get; set; }
     }
-    public class ResourceDictionary : Dictionary<object, object> { }
+    public class ResourceDictionary : Dictionary<object, object>
+    {
+        /// <summary>덧붙인 사전 — WpfLite 는 스타일(스크롤바 색 따위)을 읽지 않으므로 담아 두기만 한다.</summary>
+        public List<ResourceDictionary> MergedDictionaries { get; } = [];
+    }
 
     public class DataTemplate
     {
@@ -803,6 +821,15 @@ namespace System.Windows
         public Dispatcher Dispatcher => Dispatcher.CurrentDispatcher;
         public WindowCollection Windows => [.. WpfHost.Shown];
         public void Shutdown() { }
+    }
+}
+
+namespace System.Windows.Markup
+{
+    /// <summary>XAML 읽기 대용 — WpfLite 는 XAML 을 풀지 않는다. 공용 코드가 리소스 사전(스크롤바 모양)을 지을 때만 불러 빈 사전을 돌려준다.</summary>
+    public static class XamlReader
+    {
+        public static object Parse(string xaml) => new ResourceDictionary();
     }
 }
 

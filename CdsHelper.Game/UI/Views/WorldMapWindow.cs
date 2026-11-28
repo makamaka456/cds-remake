@@ -211,8 +211,14 @@ public sealed class WorldMapWindow : Window
     /// <summary>배 속도 쪽지 — 모드 「배 속도」를 켜면 바다에 있는 동안 지도 위에 뜬다. 끌어 옮길 수 있다.</summary>
     private FleetLabelWindow? _speedNote;
 
+    /// <summary>속도 쪽지를 띄우는 중인지 — 띄우는 동안 다시 불려 둘 뜨지 않게.</summary>
+    private bool _makingSpeedNote;
+
     /// <summary>모드 「항해 일수」의 동그라미. 처음 띄울 때 만든다.</summary>
     private SeaDaysBadge? _daysBadge;
+
+    /// <summary>모드 「빠른 메뉴」의 ☰ 단추(지도 오른쪽 위).</summary>
+    private SeaQuickButton? _quickButton;
 
     /// <summary>만난 사람 상자를 켜 두었는지.</summary>
     private bool _peopleWanted = GameSettings.ShowPeopleOverlay;
@@ -572,7 +578,7 @@ public sealed class WorldMapWindow : Window
                 UserDiscoveriesRow => GameSettings.ExtraDiscoveries,
                 _ => true,
             },
-            // 햄버거 왼쪽 도시락 — 모드로 켜는 보조 창(여급 수첩 · 인물 이동 · 애드온 · 발견물 추가)만 따로 둔다. 다 꺼 두면 단추째 숨는다.
+            // 햄버거 왼쪽 도시락 — 모드로 켜는 보조 창(여급 수첩 · 인물 이동 · 애드온 · 추가 발견물)만 따로 둔다. 다 꺼 두면 단추째 숨는다.
             [
                 // 낯을 튼 여급과 그 궁합. 궁합은 초상화 번호 하나로 갈리는데 화면에서는 볼 길이 없다.
                 (BarmaidBookRow, MenuItem(() => BarmaidBookDialog.Show(this, _game))),
@@ -584,7 +590,8 @@ public sealed class WorldMapWindow : Window
                 (AddOnsRow, MenuItem(() => AddOnListDialog.Show(this))),
                 // 사람이 지어 넣는 발견물 — 짓기 · 고치기 · 내보내기 · 불러오기. 개발 창 「발견물」 탭에서 옮겼다(요청).
                 // 지은 발견물은 모드 「추가 발견물」을 켜야 게임에 나오므로 그때만 줄이 선다. 닫은 뒤 지도의 발견물 그림을 다시 맞춘다.
-                (UserDiscoveriesRow, MenuItem(() => { UserDiscoveryDialog.Show(this, DiscoveryAreaMap, _game); HideCities(); })),
+                // 먼저 「공유 발견물」 목록을 보이고, 거기서 「발견물 추가」로 짓는 창에 간다(요청).
+                (UserDiscoveriesRow, MenuItem(() => { SharedDiscoveryDialog.Open(this, _game, DiscoveryAreaMap); HideCities(); })),
             ],
             out _refreshApps,
             // 햄버거 오른쪽 「네비게이션(R)」 — 목적지 도시를 골라 자동항해(도시 안이면 출항부터)를 건다.
@@ -727,6 +734,7 @@ public sealed class WorldMapWindow : Window
             if (_miniWanted) SyncMiniMap();
             SyncSpeedNote();
             SyncDaysBadge();
+            SyncQuickButton();
             SyncSeaMusic();
         });
 
@@ -893,7 +901,7 @@ public sealed class WorldMapWindow : Window
     internal const string AddOnsRow = "애드온";
 
     /// <summary>도시락의 커스텀 발견물 줄 이름. 모드 「추가 발견물」이 이 줄을 켜고 끈다.</summary>
-    internal const string UserDiscoveriesRow = "발견물 추가";
+    internal const string UserDiscoveriesRow = "추가 발견물";
 
     private void ShowDiscoveryMap()
     {
@@ -976,6 +984,7 @@ public sealed class WorldMapWindow : Window
             SailToCity = null,
             SailToSpot = null,
             CityPrices = null,
+            CityLibrary = null,
             CityClick = (map, x, y) =>
             {
                 int city = CityAtCell(x, y);
@@ -1006,6 +1015,7 @@ public sealed class WorldMapWindow : Window
             var list = new List<(string Name, double X, double Y, bool Found)>();
             foreach (var row in _game.Discoveries?.Table.Discoveries ?? [])
             {
+                if (row.IsTreasure) continue;   // 비보는 발견물이 아니다 — 발견물 지도의 「비보」 켜에만 찍는다(요청)
                 double x, y;
                 if (row.HasPlace) { x = (row.X1 + row.X2) / 2.0; y = (row.Y1 + row.Y2) / 2.0; }
                 else if (inTown.TryGetValue(row.Id, out var town)) (x, y) = town;
@@ -1035,6 +1045,11 @@ public sealed class WorldMapWindow : Window
             {
                 int city = CityAtCell(x, y);
                 if (city >= 0) CityPriceDialog.Show(map, _game, city);
+            },
+            CityLibrary: (map, x, y) =>
+            {
+                int city = CityAtCell(x, y);
+                if (city >= 0) CityLibraryDialog.Show(map, _game, city);
             });
     }
 
@@ -1088,9 +1103,20 @@ public sealed class WorldMapWindow : Window
             });
             return "";
         }
-        if (_host.SeaBlocked || _host.IsOnLand) return Lang.T("바다에 있을 때만 자동이동할 수 있습니다");
+        if (_host.SeaBlocked) return Lang.T("바다에 있을 때만 자동이동할 수 있습니다");
+        if (_host.IsOnLand)
+        {
+            // 육지면 모드 「뭍 자동이동」으로 걸어간다 — 발견물 지도에서만 되던 것을 세계지도 창에도(요청).
+            if (!GameSettings.LandAutoWalk) return Lang.T("육지에서 걸어가려면 모드 창 「실험」 탭의 「뭍 자동이동」을 켜 주세요");
+            var (walked, said) = _host.StartAutoWalk(cellX, cellY);
+            if (!walked) return Lang.T(said);
+            CloseCommandForAutoMove();
+            Say($"{WorldMapHost.SpotText(cellX, cellY)}까지 걸어갑니다");
+            return "";
+        }
         var (ok, message) = _host.StartAutoSail(cellX, cellY);
         if (!ok) return message;
+        CloseCommandForAutoMove();
         NavStarted("livemap");
         // 「그곳까지」 대신 짚은 자리의 위도 · 경도(요청).
         Say($"{WorldMapHost.SpotText(cellX, cellY)}까지 {message}");
@@ -1151,9 +1177,21 @@ public sealed class WorldMapWindow : Window
         }
         var (ok, message) = _host.StartAutoSail(goal.X, goal.Y, goal.City, goal.Exact, goal.Kind);
         if (!ok) { _sailTo = -1; return message; }
+        CloseCommandForAutoMove();
         NavStarted(goal.Tag + ":map");
         Say($"[{name}]까지 {message}");
         return "";
+    }
+
+    /// <summary>
+    /// 세계지도 창에서 자동이동을 걸면 떠 있던 커맨드 창을 닫는다 — 커맨드 창이 떠 있는 동안 게임이 서 있어,
+    /// 세계지도만 닫히고 커맨드 창을 손으로 닫아야 떠났다(요청).
+    /// </summary>
+    private void CloseCommandForAutoMove()
+    {
+        if (!CommandMenu.IsOpen) return;
+        CommandMenu.Close();
+        if (!_asking && !_host.SeaBlocked) _host.Paused = false;
     }
 
     /// <summary>자동항해를 걸었다 — 무엇을 골랐는지 적는다(<see cref="PlayStats.Nav"/>).</summary>
@@ -1701,6 +1739,7 @@ public sealed class WorldMapWindow : Window
         SyncMiniMap();
         SyncSpeedNote();
         SyncDaysBadge();
+        SyncQuickButton();
     }
 
     /// <summary>
@@ -1916,7 +1955,21 @@ public sealed class WorldMapWindow : Window
         if (!show) { _speedNote?.Set(""); return; }
         if (ShuttingDown) return;
         if (_speedNote is { IsClosed: true }) _speedNote = null;
-        _speedNote ??= FleetLabelWindow.Attach(this, SpeedFontSize, FleetLabelWindow.Slot.Speed);
+        if (_speedNote == null)
+        {
+            // 띄우는 동안(Show) 이 손이 다시 불려 쪽지가 둘 뜬 적이 있다(속도 칸이 두 개) — 다시 들어오면 그냥 돌아가고,
+            // 남은 속도 쪽지가 있으면 걷고 새로 띄운다.
+            if (_makingSpeedNote) return;
+            _makingSpeedNote = true;
+            try
+            {
+                foreach (var stray in OwnedWindows.OfType<FleetLabelWindow>()
+                                                  .Where(w => w.Kind == FleetLabelWindow.Slot.Speed && !w.IsClosed).ToList())
+                    stray.Close();
+                _speedNote = FleetLabelWindow.Attach(this, SpeedFontSize, FleetLabelWindow.Slot.Speed);
+            }
+            finally { _makingSpeedNote = false; }
+        }
         // 정보 등급 「상세」 — 밑에 셈식을 작은 글씨로 붙인다(배마다의 값 · 기함과 평균 · 작위 혜택 · 노트 바꾸기).
         string? detail = null;
         if (GameSettings.Shows(GameSettings.InfoDetailed))
@@ -1953,6 +2006,58 @@ public sealed class WorldMapWindow : Window
 
     /// <summary>항해 일수 동그라미를 지도 왼쪽 위에서 들이는 거리.</summary>
     private const double DaysInset = 10;
+
+    /// <summary>
+    /// 모드 「빠른 메뉴」 — 항해 중 지도 오른쪽 위에 ☰ 단추를 띄우거나 걷는다(요청). 띄우는 때는 항해 일수 동그라미와 같다.
+    /// </summary>
+    private void SyncQuickButton()
+    {
+        bool show = GameSettings.SeaQuickMenu && _started && WindowState != WindowState.Minimized
+                    && ReferenceEquals(_screen.Content, _mapRoot) && !_host.IsOnLand && !_host.InCity
+                    && _game.Player.Ships.Count > 0;
+        if (!show) { _quickButton?.Set(false, default); return; }
+        if (ShuttingDown || _input.ActualWidth <= 0) return;
+        if (_quickButton is { IsClosed: true }) _quickButton = null;
+        _quickButton ??= new SeaQuickButton(this, OpenQuickMenu);
+
+        var inside = _input.TranslatePoint(new Point(_input.ActualWidth - DaysInset - SeaQuickButton.Size, DaysInset), this);
+        _quickButton.Set(true, GameUi.ToScreen(this, inside));
+    }
+
+    /// <summary>
+    /// 빠른 메뉴 — 함대정보 · 실린 짐 · 취소. 메뉴와 고른 판이 떠 있는 동안 항해를 멈춘다(커맨드 창과 같다).
+    /// 이미 멈춰 있으면(커맨드 창 · 물음이 떠 있으면) 안 연다.
+    /// </summary>
+    /// <summary>빠른 메뉴 단축키 — ☰ 단추 바로 밑에 메뉴를 연다. 단추가 안 떠 있어도 같은 자리다.</summary>
+    private void QuickMenuByKey()
+    {
+        if (!_started || _input.ActualWidth <= 0 || _game.Player.Ships.Count == 0) return;
+        var inside = _input.TranslatePoint(new Point(_input.ActualWidth - DaysInset - SeaQuickButton.Size,
+                                                     DaysInset + SeaQuickButton.Size + 2), this);
+        OpenQuickMenu(GameUi.ToScreen(this, inside));
+    }
+
+    private void OpenQuickMenu(Point at)
+    {
+        if (_host.Paused || _asking || _host.IsOnLand || _host.InCity) return;
+        _host.Paused = true;
+        Action? next = null;
+        var menu = new GameMenuHost(this);
+        menu.Closed += () => Dispatcher.BeginInvoke(() =>
+        {
+            try { next?.Invoke(); }
+            finally { if (!_asking && !_host.SeaBlocked) _host.Paused = false; }
+        });
+        menu.Open(() => new GameMenu("", null,
+            ("함대정보", () => { next = () => FleetInfoDialog.Show(this, _game.Player, CoordLine(), _game.Items,
+                                                                 c => GameInfo.CargoLabel(_game, c),
+                                                                 (w, c) => GoodsInfoDialog.Show(w, _game, c.Kind, c.Shelf), _game);
+                                 menu.Close(); }),
+            ("실린 짐", () => { next = () => FleetInfoDialog.ShowCargo(this, _game.Player, c => GameInfo.CargoLabel(_game, c),
+                                                                     (w, c) => GoodsInfoDialog.Show(w, _game, c.Kind, c.Shelf), _game);
+                                menu.Close(); }),
+            ("취소", menu.Close)), at);
+    }
 
     /// <summary>
     /// 함대 속도를 노트로 — 한 눈금에 나아갈 칸 수 × 하루 눈금(48) × 한 칸의 해리(8.64) ÷ 24 시간.
@@ -3602,6 +3707,7 @@ public sealed class WorldMapWindow : Window
             title ? null : _game.Nations?.Find(player.Nation)?.Name,
             title ? null : player.FlagshipHull?.Hull.Name);
         if (!title) context["mapState"] = _beforeMenu;
+        context["keys"] = GameWindow.RecentKeys();   // 단축키가 안 먹는 까닭(버그 리포트 #78)
         if (BugReportDialog.Ask(this, BugReport.Summary(context), text => BugReport.Submit(text, context)) is not { } result) return;
         NoticeDialog.Show(this, result switch
         {
@@ -3623,6 +3729,15 @@ public sealed class WorldMapWindow : Window
         {
             if (CommandMenu.IsOpen) { CommandMenu.Close(); e.Handled = true; return; }
             if (InfoMenu.IsOpen) { InfoMenu.Close(); e.Handled = true; return; }
+        }
+
+        // 빠른 메뉴(모드) — 조합 글쇠라 아래 「조합 없음」 거름보다 먼저 본다. 기본 Ctrl+1(요청).
+        if (!e.Handled && GameSettings.SeaQuickMenu && ReferenceEquals(_screen.Content, _mapRoot)
+            && GameSettings.ComboMatches(GameSettings.QuickKey, e.Key == Key.System ? e.SystemKey : e.Key, Keyboard.Modifiers))
+        {
+            e.Handled = true;
+            QuickMenuByKey();
+            return;
         }
 
         if (e.Handled || Keyboard.Modifiers != ModifierKeys.None) return;
@@ -4059,6 +4174,7 @@ public sealed class WorldMapWindow : Window
                 _host.PixelFilter = GameSettings.PixelFilter;
                 _host.ShipWake = GameSettings.ShipWake;
                 _host.LandDetail = GameSettings.LandDetail;
+                if (GameSettings.Dk4MapArt) _host.Dk4Art = true;
                 // 도시 분리는 늘 켠다 — 도시 그림을 바탕 지형 위에 따로 얹어야 고해상도 바다·세부 질감·도트 필터가 그림을 안 건드린다.
                 _host.CitySprites = true;
             }
@@ -4170,6 +4286,8 @@ public sealed class WorldMapWindow : Window
             _game.Player.RestoreInvestments(saved.Investments);
             _game.Player.RestoreGrowthFunds(saved.GrowthFunds);
             _game.Player.RestoreGoodsRates(saved.GoodsRates);
+            _game.Player.RestoreGoodsSold(saved.GoodsSold);
+            _game.Player.SetCityInfoTipMonth(saved.CityInfoTipMonth ?? 0);
             _host.RefreshGrownCities();
             _game.Player.RestoreFoundDates(saved.FoundOn);
             // 찾은 사람·보고한 사람 이름. 이 칸 앞의 세이브는 지금 제독 이름으로 본다.
@@ -4464,6 +4582,13 @@ public sealed class WorldMapWindow : Window
             _host.HiResSea = on;
             GameSettings.HiResSea = on;
         },
+        Dk4MapArtOn = () => GameSettings.Dk4MapArt,
+        SetDk4MapArt = on =>
+        {
+            GameSettings.Dk4MapArt = on;
+            _host.Dk4Art = on;
+            if (on && _started && !_host.Dk4Art) _status.Text = _host.Status;
+        },
         LandDetailOn = () => _host.LandDetail,
         SetLandDetail = on =>
         {
@@ -4541,8 +4666,11 @@ public sealed class WorldMapWindow : Window
     /// <summary>화면 밖 시험(CDS_DIALOG=dev:&lt;탭&gt;) — 개발 창을 그 탭으로 띄운다.</summary>
     internal void OpenDevForTest(string tab) => ShowDevDialog(tab);
 
-    /// <summary>화면 밖 시험(CDS_DIALOG=userdiscovery[:&lt;탭&gt;]) — 도시락 「발견물 추가」처럼 커스텀 발견물 창을 그 탭으로 띄운다.</summary>
+    /// <summary>화면 밖 시험(CDS_DIALOG=userdiscovery[:&lt;탭&gt;]) — 도시락 「추가 발견물」처럼 커스텀 발견물 창을 그 탭으로 띄운다.</summary>
     internal void OpenUserDiscoveriesForTest(string? tab) => UserDiscoveryDialog.Show(this, DiscoveryAreaMap, _game, tab);
+
+    /// <summary>화면 밖 시험(CDS_DIALOG=shareddiscovery) — 도시락 「추가 발견물」처럼 공유 발견물 창을 띄운다.</summary>
+    internal void OpenSharedDiscoveriesForTest() => SharedDiscoveryDialog.Open(this, _game, DiscoveryAreaMap);
 
     private void ShowDevDialog() => ShowDevDialog(null);
 
@@ -4589,6 +4717,8 @@ public sealed class WorldMapWindow : Window
         Barmaids = _game.Barmaids,
         CityName = _game.CityName,
         Faces = _game.Faces,
+        // 「여급」 탭에서 그림을 새로 넣으면 초상화 벌을 다시 읽는다 — 들고 있던 벌에는 새 얼굴이 없다.
+        ReloadFaces = () => { _game.ReloadFaces(); return _game.Faces; },
     });
 
     /// <summary>
@@ -5113,6 +5243,9 @@ public sealed class WorldMapWindow : Window
         // 가는 길에 스치는 딴 항구는 묻지 않는다 — 물음창이 뜰 때마다 배가 서면 자동이 아니다.
         bool bound = _sailTo >= 0 && !byLand;
         if (bound && city != _sailTo) return;
+        // 도시가 아니라 자리로 건 자동이동(세계지도 「여기로 자동이동」 · 발견물 지도 Shift+오른쪽 · 뭍 자동이동)도 스치는 도시는
+        // 묻지 않는다 — 세비야에서 지중해로 가다 세우타에 걸려 입항 물음이 떴다(버그 리포트 #74). 멎은 뒤 그 자리가 도시면 그때 묻는다.
+        if (_sailTo < 0 && _host.AutoSailing) return;
         _askedCity = city;
 
         var name = _game.CityName(city);
@@ -5648,7 +5781,9 @@ public sealed class WorldMapWindow : Window
 
         for (int city = 0; city < CityExeTable.Count; city++)
         {
-            bool standing = _game.Player.ScriptedCities.TryGetValue(city, out bool set) ? set
+            // 더한 도시(나소 따위)는 모드로 선다(CityFounding.AddedOn).
+            bool standing = city >= CityExeTable.ExeCount ? CityFounding.Standing(city, _game.Player.Date)
+                            : _game.Player.ScriptedCities.TryGetValue(city, out bool set) ? set
                             : !CityFounding.Hidden.Contains(city) || up.Contains(city);
             if (!standing || !_game.CityKnown(city)) gone.Add(city);
         }
@@ -7394,6 +7529,7 @@ public sealed class WorldMapWindow : Window
         var rng = _game.Random;
 
         bool over = false;
+        string? chaseBoss = null;
         _asking = true;
         _host.Paused = true;
         try
@@ -7408,6 +7544,7 @@ public sealed class WorldMapWindow : Window
                                                 && _game.Sponsors.IsSeated(s, year)).ToList();
                 if (seated.Count > 0) chasers = seated;
                 var who = chasers[rng.Next(chasers.Count)];
+                chaseBoss = who.Sponsor;
                 var boss = _game.Sponsors?.FindByName(who.Sponsor);
                 // 서식 0x0055F6A8 「네가 %s%s군. 찾고 있었다! %s%s 너를 토벌하라는 명령이다. 각오해라.」 —
                 // 제독 이름 조사는 갈래 10(로/으로, 0x004556CD), 후원자 이름 조사는 갈래 13(로부터/으로부터,
@@ -7471,6 +7608,8 @@ public sealed class WorldMapWindow : Window
                 GameOver(GameOverDialog.FleetLost);   // 해전 패배는 까닭 2(0x0044386D)
                 over = true;
             }
+            else if (chaseBoss != null && outcome is SeaCombatDialog.Outcome.Won or SeaCombatDialog.Outcome.EnemyRetreated)
+                ChaseFunds(chaseBoss, face);
         }
         finally
         {
@@ -7480,6 +7619,24 @@ public sealed class WorldMapWindow : Window
 
         // 창을 되돌리는 것은 try 밖에서 한다 — 안에서 하면 닫히는 창에 잠금을 풀게 된다.
         if (over) ReturnToTitle();
+    }
+
+    /// <summary>추격대 하나를 꾸리는 데 후원자가 쓰는 돈(닢) — 재력 17만~100만 닢이면 2~10번 물리치면 손을 뗀다.</summary>
+    private const int ChaseCost = 100_000;
+
+    /// <summary>
+    /// 추격대를 물리쳤다 — 보낸 후원자의 돈이 그만큼 줄고, 재력을 다 쓰면 추격을 그만둔다(요청 — 후원자 자금도 끝이 있다).
+    /// 원본은 결판을 내기 전까지 끝없이 보낸다.
+    /// </summary>
+    private void ChaseFunds(string sponsor, uint[]? face)
+    {
+        int spent = _game.Player.SpendOnChase(sponsor, ChaseCost);
+        int wealth = _game.Sponsors?.FindByName(sponsor)?.Wealth ?? 0;
+        if (spent < wealth) return;
+        _game.Player.SettleBetrayal(sponsor);
+        string lord = _game.Sponsors?.FindByName(sponsor)?.Name ?? sponsor;
+        ConfirmDialog.Tell(this, $"제독, {lord}{GameUi.Josa(lord, "은", "는")} 추격대를 꾸릴 돈이 바닥난 모양입니다. 이제 더는 쫓아오지 않을 겁니다.",
+                           "", face);
     }
 
     /// <summary>
@@ -8708,9 +8865,8 @@ public sealed class WorldMapWindow : Window
             // 예전에는 그때도 버려질 판으로 이야기 대본이 돌고 갈매기가 날았다.
             if (!dialog.Sailed && !dialog.Explored) return;
 
-            // 도시에서 한 일의 셈은 나설 때 한 덩이로 보낸다 — 몇 분마다 보내면 받는 곳(D1)의 하루 한도가 찬다.
+            // 주인공 기록만 고쳐 둔다 — 셈은 끌 때 한 번에 보낸다(PlayStats.Close).
             NoteHero();
-            PlayStats.FlushOnLeave();
 
             // 나선 자리에서 하루를 새로 센다 — 들어오기 전에 쌓인 눈금이 남아 있으면 나서자마자 날이 넘어가
             // 규율이 깎였다. 원본에 있는 것이 아니라 우리가 넣은 것이다.
@@ -8962,6 +9118,45 @@ public sealed class WorldMapWindow : Window
     /// <summary>화면 밖 시험(<c>CDS_DIALOG=areapick</c>) — 발견물 자리 고르기 창을 띄운다. 닫힐 때까지 돌아오지 않는다.</summary>
     internal DiscoveryAreaPicker.Area? PickAreaForTest(DiscoveryAreaPicker.Area? start) =>
         (DiscoveryAreaMap() ?? DiscoveryAreaPicker.FromGame(_game)) is { } map ? DiscoveryAreaPicker.Pick(this, map, start) : null;
+
+    /// <summary>
+    /// 화면 밖 시험(<c>CDS_NOBLE=&lt;국적&gt;:&lt;작위&gt;:&lt;도시&gt;</c>) — 그 국적 · 작위(단계도 같게)에 공적 1만(투자)을 주고,
+    /// 그 도시 술집(4) · 왕궁(2)에 들 때 작위 대본이 열리는지와 조건 줄 값을 적는다.
+    /// </summary>
+    internal string NobleProbeForTest(int nation, int rank, int city)
+    {
+        var p = _game.Player;
+        p.Nation = nation;
+        p.SetNobleRank(rank);
+        p.SetStoryStep(Engine.Town.Nobility.BookName, rank);
+        p.RestoreInvestments(new Dictionary<int, long> { [city] = 10_000_000 });
+        EnterCity(city);
+        var lines = new List<string> { $"켜짐 {Engine.Town.Nobility.Enabled} · 도시 {p.CityId} · 공적 {Engine.Town.Nobility.MeritOf(_game)} · 본국 수도 {Engine.Town.Nobility.InHomeCapital(_game)} · 도시 안 {_cityView != null}" };
+        foreach (int b in new[] { 4, 2 })
+        {
+            var ev = Engine.Disev.DisevEvent.EnterBuilding(city, b);
+            lines.Add($"건물 {b}: 열리는 파트 {StoryLog.NextPart(p, _game, ev, Engine.Town.Nobility.BookName)?.ToString() ?? "없음"}");
+            if (Engine.Disev.DisevRunner.Inspect(_game, Engine.Town.Nobility.BookName, rank, b) is { } slots)
+                foreach (var s in slots) lines.Add("  " + s.Passes + " : " + string.Join(" / ", s.Checks.Select(c => $"{c.Text}={c.Value}")));
+        }
+        return string.Join("\n", lines);
+    }
+
+    /// <summary>화면 밖 시험(<c>CDS_HOSTILE=all</c>) — 항구를 가진 모든 나라를 적대로 둔다.</summary>
+    internal string HostileAllForTest()
+    {
+        var all = Engine.Town.Piracy.PortNations(_game.CityRows);
+        foreach (int n in all) _game.Player.SetHostility(n, 2);
+        return $"적대로 둔 나라 {all.Count}곳";
+    }
+
+    /// <summary>화면 밖 시험(<c>CDS_PIRATE=1</c>) — 묻지 않고 해적 공화국에 가담한다.</summary>
+    internal string JoinPiratesForTest()
+    {
+        int wanted = Engine.Town.Piracy.Join(_game.Player, _game.Sponsors, _game.CityRows);
+        int open = Engine.Town.Piracy.PortNations(_game.CityRows).Count(n => Standoff.EntryOf(_game.Player, _game.Nations, n) <= 0);
+        return $"해적 가담 — 국적 {_game.Player.Nation}({_game.Player.NationName}) · 모항 {_game.Player.HomePort} · 수배 {wanted}명 · 추격 {_game.Player.Pursuers.Count()}명 · 드나들 수 있는 나라 {open}곳";
+    }
 
     /// <summary>화면 밖 시험(<c>CDS_FOUND</c>) — 그 이름의 발견물들을 찾은 것으로 적고 지도를 다시 짓는다. 찾은 이름들을 돌려준다.</summary>
     internal List<string> DiscoverForTest(IEnumerable<string> names)

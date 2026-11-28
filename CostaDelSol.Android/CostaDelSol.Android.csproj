@@ -97,6 +97,17 @@
         <Compile Include="..\CdsHelper.Game\Local\Helpers\GameFont.cs" Link="Shared\CdsHelper.Game\Local\Helpers\GameFont.cs" />
         <Compile Include="..\CdsHelper.Game\Local\Helpers\GamePalette.cs" Link="Shared\CdsHelper.Game\Local\Helpers\GamePalette.cs" />
         <Compile Include="..\CdsHelper.Game\UI\Views\FrameArt.cs" Link="Shared\CdsHelper.Game\UI\Views\FrameArt.cs" />
+        <Compile Include="..\CdsHelper.Game\Engine\Table\AddedCities.cs" Link="Shared\CdsHelper.Game\Engine\Table\AddedCities.cs" />
+        <Compile Include="..\CdsHelper.Game\Local\Helpers\DiscoveryShare.cs" Link="Shared\CdsHelper.Game\Local\Helpers\DiscoveryShare.cs" />
+        <Compile Include="..\CdsHelper.Game\Local\Helpers\Dk4MapArt.cs" Link="Shared\CdsHelper.Game\Local\Helpers\Dk4MapArt.cs" />
+        <Compile Include="..\CdsHelper.Game\Local\Helpers\PortraitUpscale.cs" Link="Shared\CdsHelper.Game\Local\Helpers\PortraitUpscale.cs" />
+        <Compile Include="..\CdsHelper.Game\UI\Views\SeaDaysBadge.cs" Link="Shared\CdsHelper.Game\UI\Views\SeaDaysBadge.cs" />
+        <Compile Include="..\CdsHelper.Game\UI\Views\SeaQuickButton.cs" Link="Shared\CdsHelper.Game\UI\Views\SeaQuickButton.cs" />
+        <Compile Include="..\CdsHelper.Game\Local\Helpers\ServerReply.cs" Link="Shared\CdsHelper.Game\Local\Helpers\ServerReply.cs" />
+        <Compile Include="..\CdsHelper.Game\UI\Views\ShareUploadDialog.cs" Link="Shared\CdsHelper.Game\UI\Views\ShareUploadDialog.cs" />
+        <Compile Include="..\CdsHelper.Game\UI\Views\SharedDiscoveryDialog.cs" Link="Shared\CdsHelper.Game\UI\Views\SharedDiscoveryDialog.cs" />
+        <Compile Include="..\CdsHelper.Game\UI\Views\SoundPickerDialog.cs" Link="Shared\CdsHelper.Game\UI\Views\SoundPickerDialog.cs" />
+        <Compile Include="..\CdsHelper.Game\Engine\Town\Piracy.cs" Link="Shared\CdsHelper.Game\Engine\Town\Piracy.cs" />
         <Compile Include="..\CdsHelper.Game\Engine\Sea\Canals.cs" Link="Shared\CdsHelper.Game\Engine\Sea\Canals.cs" />
         <Compile Include="..\CdsHelper.Game\UI\Views\CityPriceDialog.cs" Link="Shared\CdsHelper.Game\UI\Views\CityPriceDialog.cs" />
         <Compile Include="..\CdsHelper.Game\UI\Views\AccCharacterDialog.cs" Link="Shared\CdsHelper.Game\UI\Views\AccCharacterDialog.cs" />

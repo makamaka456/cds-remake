@@ -396,9 +396,12 @@ public sealed class WorldMapHost : HwndHost
         // 자란 도시는 그림을 큰 도시에서 빌려 온다 — 판 자리는 제 번호 그대로, 그림만 그 도시 칸에서 뜬다.
         _grownArt = GrownCities();
         var list = new List<(int X, int Y, ushort[] Block, int Width)>();
+        // 더한 도시(나소 따위)는 지도에 그림이 안 박혀 있다 — 빌려 올 도시 칸에서 그림을 뜬다(AddedCities.ArtOf).
         for (int id = 0; id < GameMapCoords.CityCount; id++)
             list.Add(_grownArt.TryGetValue(id, out int from) && _cities.TryCell(from, out int fx, out int fy, out _)
                 ? (fx, fy, _cities.EraseOf(from), CityExeTable.EraseWidth)
+                : AddedCities.ArtOf(id) is >= 0 and var art && _cities.TryCell(art, out int ax, out int ay, out _)
+                    ? (ax, ay, _cities.EraseOf(art), CityExeTable.EraseWidth)
                 : _cities.TryCell(id, out int cx, out int cy, out _)
                     ? (cx, cy, _cities.EraseOf(id), CityExeTable.EraseWidth) : (0, 0, [], 0));
         _placeSprite.Clear();
@@ -439,6 +442,9 @@ public sealed class WorldMapHost : HwndHost
         }
         // 지도에 까는 블록은 제 자리다 — 자란 도시는 3x3 을 다 쓰되, 원래 도시가 아니던 칸은 그 칸의 지형을 그대로 바탕으로 둔다.
         var shown = blocks.ToArray();
+        for (int id = CityExeTable.ExeCount; id < GameMapCoords.CityCount; id++)
+            if (_cities.TryCell(id, out int nx, out int ny, out _))
+                shown[id] = (nx, ny, _cities.EraseOf(id), CityExeTable.EraseWidth);
         foreach (var (id, _) in _grownArt)
         {
             if (!_cities.TryCell(id, out int cx, out int cy, out _)) continue;
@@ -488,6 +494,39 @@ public sealed class WorldMapHost : HwndHost
         foreach (var (id, from) in _grownArt)
             if (id < spriteCount && from < spriteCount) Array.Copy(info, from * 8, info, id * 8, 8);
         _renderer.SetCityHiRes(atlas, Math.Max(1, atlasW), atlasH, info, spriteCount);
+    }
+
+    /// <summary>
+    /// 대항해시대4 지도 그림으로 그릴지(모드 창). 처음 켤 때 릴리즈 자산을 받아(<see cref="Dk4MapArt"/>) 그림 판과 칸 표를 건다 —
+    /// 못 받으면 꺼진 채로 두고 까닭을 <see cref="Status"/> 에 남긴다. 통행 · 항해 규칙은 WORLD.CDS 그대로다.
+    /// </summary>
+    public bool Dk4Art
+    {
+        get => _renderer.Dk4Art;
+        set
+        {
+            if (!_ready) return;   // 지도를 아직 안 열었다 — 열 때 설정을 보고 켠다(WorldMapWindow)
+            if (value && !_renderer.Dk4ArtReady)
+            {
+                if (Dk4MapArt.Open() is not { } art || _world == null)
+                {
+                    Status = $"대항해시대4 지도 그림을 열지 못했습니다 — {Dk4MapArt.LastError}";
+                    value = false;
+                }
+                else
+                {
+                    // 원본 해안선을 따르는 칸이 점마다 물인지 가르는 데 물 색 표를 쓴다.
+                    if (!_renderer.WaterPaletteReady && BuildWaterPalette() is { } water) _renderer.SetWaterPalette(water);
+                    // 투명한 먼바다 타일 밑에 까는 바다가 수심(뭍까지 몇 칸)으로 빛을 정한다.
+                    if (!_renderer.SeaDepthReady && BuildSeaDepth() is { } depth) _renderer.SetSeaDepth(depth);
+                    var (cells, sea, land) = art.Plan(_world, _terrain);
+                    _renderer.SetDk4Cells(cells, sea, land);
+                    _renderer.SetDk4Atlas(art.Mips);
+                }
+            }
+            _renderer.Dk4Art = value;
+            _dirty = true;
+        }
     }
 
     /// <summary>뭍 세부 질감을 얹을지. 켜면 타일 부류 표를 한 번 짓는다.</summary>
@@ -724,6 +763,18 @@ public sealed class WorldMapHost : HwndHost
     private bool _dirty = true;
 
     /// <summary>
+    /// 화면이 가려졌는지(모니터를 끄거나 화면을 잠갔을 때). 이때 Present 는 내보내지도, vsync 를 기다리지도 않고
+    /// 곧장 돌아온다. 그래도 계속 그리면 소비되지 않은 프레임의 Map(WriteDiscard) 버퍼를 드라이버가 끝없이 새로 잡아
+    /// 밤새 수십 GB 를 먹었다(제보: 켜 두고 잔 사이 38GB). 가려진 동안은 그리지 않고 시험 Present 로 돌아오기만 기다린다.
+    /// </summary>
+    private bool _occluded;
+
+    /// <summary>장치를 잃어(DXGI_ERROR_DEVICE_REMOVED 등) Present 가 실패했는지. 그 뒤로는 그리지 않는다.</summary>
+    private bool _presentFailed;
+
+    private const int DxgiStatusOccluded = 0x087A0001;
+
+    /// <summary>
     /// 참이면 배가 서 있는다. 물음창이 떠 있는 동안 계속 나아가지 않게 하려고 둔다 —
     /// 모달 창을 띄워도 CompositionTarget.Rendering 은 그대로 돈다.
     /// </summary>
@@ -953,6 +1004,12 @@ public sealed class WorldMapHost : HwndHost
         if (_renderer.SeaDepthReady && BuildSeaDepth() is { } depth) _renderer.SetSeaDepth(depth);
         if (_renderer.TileKindsReady && BuildTileKinds() is { } kinds) _renderer.SetTileKinds(kinds);
         if (_renderer.WaterPaletteReady && BuildWaterPalette() is { } water) _renderer.SetWaterPalette(water);
+        // 운하 자리는 대항해시대4 그림에선 육지라 원본 그림으로 돌린다 — 칸 표를 다시 짓는다.
+        if (_renderer.Dk4ArtReady && Dk4MapArt.Open() is { } art)
+        {
+            var (cells, sea, land) = art.Plan(_world, _terrain);
+            _renderer.SetDk4Cells(cells, sea, land);
+        }
         _dirty = true;
     }
 
@@ -1164,8 +1221,8 @@ public sealed class WorldMapHost : HwndHost
         // 항적은 배 뒤로 벌어지며 스러지고 배는 출렁이므로, 켜 둔 동안에는 바다 효과처럼 프레임마다 다시 그린다.
         bool wake = SyncWake(dt, origin, now.TotalSeconds);
 
-        // 바다 입체 효과를 켜 두면 물결이 흐르므로 프레임마다 다시 그린다.
-        if (_renderer.SeaEffect || _renderer.HiResSea || wake)
+        // 바다 입체 효과를 켜 두면 물결이 흐르므로 프레임마다 다시 그린다. 대항해시대4 그림의 바다도 잔물결이 흐른다.
+        if (_renderer.SeaEffect || _renderer.HiResSea || _renderer.Dk4Art || wake)
         {
             _renderer.SeaTime = (float)now.TotalSeconds;
             _dirty = true;
@@ -1175,6 +1232,14 @@ public sealed class WorldMapHost : HwndHost
         // 가장자리에 닿아야 넘어가므로, 60fps 로 도는 동안 거의 다 같은 그림이다.
         if (!_dirty && origin == _drawnOrigin && rect == _drawnShip && overlay == _drawnAnchor
             && flowKey == _drawnFlow) return;
+
+        if (_presentFailed) return;
+        if (_occluded)
+        {
+            // 시험 Present 는 그림을 내보내지 않고 지금 보이는지만 알려 준다.
+            if (_swapChain!.Present(0, PresentFlags.Test).Code == DxgiStatusOccluded) return;
+            _occluded = false;
+        }
 
         _renderer.RenderTo(_backBufferView, w, h, origin, (_cellsPerPixel, _cellsPerPixel), rect, overlay);
         // 화면 밖 시험의 스냅샷 — Present 앞에서 백버퍼를 내려받는다(Flip 방식은 Present 뒤 백버퍼 값이 정해져 있지 않다).
@@ -1190,7 +1255,22 @@ public sealed class WorldMapHost : HwndHost
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[WorldMap] 스냅샷 실패: {ex.Message}"); }
             grab(pixels, pixels.Length > 0 ? w : 0, pixels.Length > 0 ? h : 0);
         }
-        _swapChain!.Present(1, PresentFlags.None);
+        var presented = _swapChain!.Present(1, PresentFlags.None);
+        if (presented.Code == DxgiStatusOccluded)
+        {
+            // 그린 것이 안 나갔다 — 다시 보이면 한 번은 그려야 한다.
+            _occluded = true;
+            _dirty = true;
+            return;
+        }
+        if (presented.Failure)
+        {
+            _presentFailed = true;
+            var ex = new InvalidOperationException($"Present 실패 0x{presented.Code:X8}");
+            PlayStats.Error(ex);
+            Status = $"그래픽 장치를 잃었습니다 — 다시 켜 주세요 (0x{presented.Code:X8})";
+            return;
+        }
         _drawnOrigin = origin;
         _drawnShip = rect;
         _drawnAnchor = overlay;

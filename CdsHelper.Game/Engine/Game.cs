@@ -32,8 +32,12 @@ public sealed class Game
     /// <summary>판을 짓는다 — 신도시의 발견물 조건이 이 판의 발견을 보게 건다.</summary>
     public Game()
     {
+        // 더한 도시(나소 따위)의 지도 좌표부터 올린다 — 도시 표를 열기 전에 좌표를 쓰는 자리가 있다.
+        Local.Helpers.AddedCities.Install();
         CityFounding.Discovered = FoundBy;
         CityFounding.AllCities = () => Local.Settings.GameSettings.AllCities;
+        // 모드 「해적 국가 나소」 — 끄면 나소가 지도에 없다.
+        CityFounding.AddedOn = city => city != Town.Piracy.Haven || Local.Settings.GameSettings.PirateHaven;
         // 고르는 둘 밖의 나라(시나리오의 주인공)는 나라 표에서 이름을 찾는다.
         Player.NationNameOf = id => Nations?.Find(id)?.Name;
         // 부하 나이 — 표의 나이는 표를 구운 해의 것이라 해로 셈한다. 해를 모르는 표는 적어 둔 나이를 쓴다.
@@ -47,6 +51,8 @@ public sealed class Game
     {
         Player.IgnoresWeight = () => Local.Settings.GameSettings.NoWeight;
         Player.RichCap = () => Local.Settings.GameSettings.RichCap;
+        // 모드 「작위」 대공은 어느 도시에서나 언어 1 로 대화한다(요청).
+        Player.TongueFloor = p => Town.Nobility.Enabled && p.NobleRank >= Town.Nobility.MaxRank ? Town.Nobility.GrandTongue : 0;
         // 작위 패시브 — 소지품 칸이 늘고, 능력치가 늘 그만큼 높다.
         Player.ExtraItems = p => Town.Nobility.Sum(p, Town.PassiveEffect.ItemSlots);
         Player.AbilityBonus = (p, which) => Town.Nobility.Sum(p, Town.PassiveEffect.Ability, which);
@@ -301,6 +307,7 @@ public sealed class Game
                     MarketRates.Drift(player, Random, CityExeTable.Count,
                                       Found(MarketRates.Aztec, when), Found(MarketRates.Inca, when));
                     player.RecoverGoodsRates();   // 교역품별 시세(모드)가 100 쪽으로 돌아온다
+                    player.DecayGoodsSold();      // 도시에 풀린 교역품이 팔려 나간다
                 }
 
                 // 모드 「모든 도시 등장」을 켜 둔 동안 신도시 이벤트가 탄 도시는 남긴다 — 모드를 꺼도 지도에 그대로 선다(요청).

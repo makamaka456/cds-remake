@@ -77,6 +77,9 @@ public sealed class UserDiscoveryDialog : GameWindow
     private readonly PasswordBox _password = new() { Width = 160, Margin = new Thickness(0, 0, 8, 0), VerticalContentAlignment = VerticalAlignment.Center };
     private readonly TextBlock _lockState = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 0, 0) };
 
+    /// <summary>「출처 · 공유」 탭 — 클라우드 공유 상태(내가 올린 것 · 몇 판 · 올린 뒤 고침 / 받은 남의 것).</summary>
+    private readonly TextBlock _shareState = new() { VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxWidth = 520 };
+
     /// <summary>책 표 · 도시 이름을 볼 게임. 없으면 책 고르기 창이 비어 뜬다.</summary>
     private readonly Engine.Game? _game;
 
@@ -92,6 +95,9 @@ public sealed class UserDiscoveryDialog : GameWindow
     /// <summary>칸을 고치는 단추들 — 예제 · 잠긴 것을 볼 때 끈다.</summary>
     private readonly List<Button> _editors = [];
     private readonly Button _save, _remove, _export, _upload, _unlock, _unlockDrop;
+
+    /// <summary>열 때 고를 발견물 — <see cref="Show"/> 가 넣는다.</summary>
+    private string? _startPick;
 
     private UserDiscoveries.Entry? _editing;
     private (uint[] Bgra, int Width, int Height)? _newPicture;
@@ -155,7 +161,7 @@ public sealed class UserDiscoveryDialog : GameWindow
                      Line("힌트 이름", _hintName, Label("등급(1~3)"), _hintGrade, Label("갈래"), _hintCategory,
                           Label("자금"), _hintFunds, Label("기한(년)"), _hintDeadline),
                      Line("힌트 글", _hintText),
-                     Line("힌트를 실을 책", _book, Edit("책 고르기…", PickBook)),
+                     Line("힌트를 실을 책", _bookNo, _book, Edit("책 고르기…", PickBook)),
                      _rumorPanel,
                      Line("", Edit("소문 더하기", AddRumor)),
                      new TextBlock
@@ -187,13 +193,14 @@ public sealed class UserDiscoveryDialog : GameWindow
                    + "싸우려면 「[육상전] 인물 이름 상대 100~139 아군 70 그림 3」(아래 「육상전 넣기…」로 짓습니다) — 그 아래 줄은 이겼을 때,"
                    + " 「[놓쳤을 때]」 아래 줄은 졌을 때입니다. 놓치면 다음에 또 만나고, 「[게임 오버]」를 두면 게임이 끝납니다."
                    + " 「[아이템] 이름」은 아이템을 줍니다(아래 「아이템 넣기…」로 고릅니다). 「[그림]」 · 「[동영상]」은 위에서 올린 것을 띄웁니다."
+                   + " 「[효과음] 번호」는 효과음을 냅니다(아래 「효과음 넣기…」로 들어 보고 고릅니다)."
                    + " 「(예제) 파르테논 신전」을 보세요.",
         });
         // 장면에 줄을 넣는 단추들 — 장면 칸 옆에 두면 창 밖으로 잘려 아래 줄에 둔다.
         _form.Children.Add(new StackPanel
         {
             Orientation = Orientation.Horizontal, Margin = new Thickness(90, 0, 0, 8),
-            Children = { Edit("아이템 넣기…", InsertItem), Edit("육상전 넣기…", InsertLand) },
+            Children = { Edit("아이템 넣기…", InsertItem), Edit("육상전 넣기…", InsertLand), Edit("효과음 넣기…", InsertSound) },
         });
         _share.Children.Add(Line("출처", _credit));
         _share.Children.Add(new TextBlock
@@ -203,6 +210,7 @@ public sealed class UserDiscoveryDialog : GameWindow
         });
         _share.Children.Add(Line("만든 이", _author, Label("닉네임이나 이름")));
         _share.Children.Add(Line("라이선스", _license));
+        if (DiscoveryShare.Available) _share.Children.Add(Line("클라우드", _shareState));
         _unlock = Push("잠금 풀기", Unlock);
         _unlockDrop = Push("비밀번호 빼기", DropLock);
         _share.Children.Add(Line("비밀번호", _password, _unlock, _unlockDrop, _lockState));
@@ -225,11 +233,7 @@ public sealed class UserDiscoveryDialog : GameWindow
         bar.Children.Add(Push("불러오기…", Import));
         // 클라우드 공유 — 받는 곳이 있는 판(릴리즈)만 단추를 낸다.
         _upload = Push("클라우드에 올리기…", Upload);
-#if !ANDROID // 안드로이드판은 클라우드 공유를 뺐다
         if (DiscoveryShare.Available)
-#else
-        if (false)
-#endif
         {
             bar.Children.Add(_upload);
             bar.Children.Add(Push("공유 발견물…", OpenShared));
@@ -254,10 +258,11 @@ public sealed class UserDiscoveryDialog : GameWindow
         Content = page;
 
         _list.SelectionChanged += (_, _) => { if (_list.SelectedItem is ListBoxItem { Tag: string uuid }) Show(uuid); };
+        _book.TextChanged += (_, _) => ShowBookNo();
         _itemList.SelectionChanged += (_, _) => { if (_itemList.SelectedItem is ListBoxItem { Tag: string uuid }) ShowItem(uuid); };
         Loaded += (_, _) =>
         {
-            Refresh(null);
+            Refresh(_startPick);
             RefreshItems(null);
             Tell(Local.Settings.GameSettings.ExtraDiscoveries ? "" : "모드 「추가 발견물」이 꺼져 있어 지은 발견물이 게임에 안 나옵니다.");
         };
@@ -303,15 +308,35 @@ public sealed class UserDiscoveryDialog : GameWindow
         _category.IsEnabled = _land.IsEnabled = _open.IsEnabled = _license.IsEnabled = _hasHint.IsEnabled = on;
         foreach (var button in _editors) button.IsEnabled = on;
         _save.IsEnabled = on;
-        _remove.IsEnabled = _export.IsEnabled = _upload.IsEnabled = !_example;
+        _remove.IsEnabled = _export.IsEnabled = !_example;
+        _upload.IsEnabled = !_example && !Others;
+        ShowShareState();
 
         bool locked = _editing is { } e && UserDiscoveries.IsLocked(e);
         _password.IsEnabled = !_example;
         _unlock.IsEnabled = !_example && locked && !on;
         _unlockDrop.IsEnabled = on && locked;
         _lockState.Text = _example ? "예제는 고칠 수 없습니다"
+            : Others ? "다른 분이 올린 발견물이라 고칠 수 없습니다"
             : !locked ? "잠기지 않음"
             : on ? "잠금 풀림 — 고칠 수 있습니다" : "잠김 — 비밀번호를 적고 「잠금 풀기」를 눌러 주세요";
+    }
+
+    /// <summary>고르고 있는 것이 「공유 발견물」에서 받은 남의 것인지 — 고칠 수 없고 「복제」해서 고친다.</summary>
+    private bool Others => !_example && _editing is { } e && DiscoveryShare.IsOthers(e.Uuid);
+
+    /// <summary>「클라우드」 줄 — 공유 상태를 적는다.</summary>
+    private void ShowShareState()
+    {
+        if (_example || _editing is not { } e) { _shareState.Text = ""; return; }
+        _shareState.Text = DiscoveryShare.StateOf(e.Uuid) switch
+        {
+            { Mine: false } st => $"다른 분이 올린 발견물(v{st.Rev})을 받은 것입니다 — 고칠 수 없습니다. 고쳐 쓰려면 「복제」로 내 발견물을 만들어 주세요."
+                                  + " 새 버전은 「공유 발견물」 창에서 받습니다.",
+            { Mine: true } st when DiscoveryShare.ChangedSinceUpload(e.Uuid) => $"내가 올린 발견물(v{st.Rev}) — 올린 뒤 고친 것이 있습니다. 「클라우드에 올리기…」로 새 버전을 올려 주세요.",
+            { Mine: true } st => $"내가 올린 발견물(v{st.Rev}) — 올린 그대로입니다.",
+            _ => "아직 올리지 않았습니다.",
+        };
     }
 
     /// <summary>「힌트 있음」을 풀면 힌트 줄들을 흐리게 — 값은 그대로 둔다.</summary>
@@ -340,7 +365,7 @@ public sealed class UserDiscoveryDialog : GameWindow
         foreach (var l in UserDiscoveries.All.OrderBy(l => l.Entry.Name, StringComparer.Ordinal))
             _list.Items.Add(new ListBoxItem
             {
-                Content = $"{l.Numbers.Id}  {l.Entry.Name}" + (UserDiscoveries.IsLocked(l.Entry) ? "  🔒" : ""),
+                Content = $"{l.Numbers.Id}  {l.Entry.Name}" + (UserDiscoveries.IsLocked(l.Entry) ? "  🔒" : "") + ShareMark(l.Entry.Uuid),
                 Tag = l.Entry.Uuid,
             });
         var items = _list.Items.OfType<ListBoxItem>().ToList();
@@ -348,6 +373,15 @@ public sealed class UserDiscoveryDialog : GameWindow
         _list.SelectedItem = items.FirstOrDefault(i => (string)i.Tag == pick)
                              ?? items.Skip(UserDiscoveries.Examples.Count).FirstOrDefault() ?? items[0];
     }
+
+    /// <summary>목록 표시 — ☁ 내가 올린 것(* 는 올린 뒤 고침), ⬇ 받은 남의 것.</summary>
+    private static string ShareMark(string uuid) => DiscoveryShare.StateOf(uuid) switch
+    {
+        { Mine: false } => "  ⬇",
+        { Mine: true } when DiscoveryShare.ChangedSinceUpload(uuid) => "  ☁*",
+        { Mine: true } => "  ☁",
+        _ => "",
+    };
 
     private void Show(string uuid)
     {
@@ -378,8 +412,10 @@ public sealed class UserDiscoveryDialog : GameWindow
         _movie.Text = l.MoviePath is { } clip
             ? $"{System.IO.Path.GetFileName(clip)}  ({new System.IO.FileInfo(clip).Length / 1048576.0:0.0}MB)" : "(없음)";
         _picture.Source = l.PicturePath is { } path ? LoadPicture(path) : null;
-        SetEditable(!UserDiscoveries.IsLocked(e) || _unlocked.Contains(e.Uuid));
-        Tell($"발견물 {l.Numbers.Id}번 · 힌트 {l.Numbers.Hint}번 · 그림 {l.Numbers.Picture}번 — UUID {e.Uuid}");
+        SetEditable(!Others && (!UserDiscoveries.IsLocked(e) || _unlocked.Contains(e.Uuid)));
+        Tell(Others
+            ? $"다른 분이 올린 발견물입니다 — 고칠 수 없습니다. 「복제」하면 내 발견물로 베껴 고칠 수 있습니다. (발견물 {l.Numbers.Id}번)"
+            : $"발견물 {l.Numbers.Id}번 · 힌트 {l.Numbers.Hint}번 · 그림 {l.Numbers.Picture}번 — UUID {e.Uuid}");
     }
 
     /// <summary>칸들을 그 발견물로 채운다.</summary>
@@ -406,6 +442,7 @@ public sealed class UserDiscoveryDialog : GameWindow
         _bookId = e.BookId;
         _book.Text = BookEdits.ByUuid(e.BookId) is { } linkedBook ? linkedBook.Title : e.Book;
         _bookIdTitle = _book.Text;
+        ShowBookNo();
         _description.Text = e.Description;
         _scene.Text = string.Join("\n", (e.Lines ?? []).Select(SceneText));
         _credit.Text = e.Credit;
@@ -413,7 +450,7 @@ public sealed class UserDiscoveryDialog : GameWindow
         _license.Text = e.License.Length > 0 ? e.License : UserDiscoveries.DefaultLicense;
     }
 
-    private static BitmapImage? LoadPicture(string path)
+    internal static BitmapImage? LoadPicture(string path)
     {
         try
         {
@@ -465,6 +502,8 @@ public sealed class UserDiscoveryDialog : GameWindow
         // 아이템은 번호로 들고 이름으로 보인다 — 「[아이템] 4」로는 무엇인지 모른다.
         "item" => $"[아이템] {ItemName(line.Text) ?? line.Text}",
         "gameover" => "[게임 오버]",
+        // 효과음은 번호로 들고 「[효과음] 2 총격」처럼 라벨을 붙여 보인다.
+        "sound" => UserDiscoveries.SoundPart(line.Text) is int part ? SoundPickerDialog.SceneLine(part) : $"[효과음] {line.Text}",
         "lose" => "[놓쳤을 때]",
         _ => string.IsNullOrWhiteSpace(line.Speaker) ? line.Text : $"{line.Speaker}: {line.Text}",
     };
@@ -488,6 +527,12 @@ public sealed class UserDiscoveryDialog : GameWindow
                 lines.Add(new("item", null, ItemRef(s[5..].Trim())));
             }
             else if (s == "[게임 오버]") lines.Add(new("gameover"));
+            else if (s.StartsWith("[효과음]"))
+            {
+                // 라벨은 보이기만 하는 것 — 번호만 든다. 번호가 없으면 적은 그대로 두고 「저장」에서 알린다.
+                string what = s[5..].Trim();
+                lines.Add(new("sound", null, UserDiscoveries.SoundPart(what) is int part ? $"{part}" : what));
+            }
             else if (s.IndexOf(':') is var at and > 0 and <= 12 && !s[..at].Contains(' '))
                 lines.Add(new("say", s[..at].Trim(), s[(at + 1)..].Trim()));
             else lines.Add(new("say", null, s));
@@ -540,7 +585,7 @@ public sealed class UserDiscoveryDialog : GameWindow
 
     /// <summary>지난번에 적은 만든 이 — 같은 사람이 여럿 짓는 일이 많다.</summary>
     private static string LastAuthor() =>
-        UserDiscoveries.All.Select(l => l.Entry.Author).LastOrDefault(a => a.Length > 0) ?? "";
+        UserDiscoveries.All.Where(l => !DiscoveryShare.IsOthers(l.Entry.Uuid)).Select(l => l.Entry.Author).LastOrDefault(a => a.Length > 0) ?? "";
 
     /// <summary>
     /// 고른 발견물을 새 UUID 로 베낀다 — 그림 · 동영상도 함께. 예제(돌묵상어)를 베껴 고쳐 쓰라고 둔다.
@@ -558,12 +603,19 @@ public sealed class UserDiscoveryDialog : GameWindow
             return;
         }
 
+        // 받은 남의 것을 베끼면 내 것이 된다 — 만든 이는 나로, 원작자는 출처에 남긴다(라이선스가 저작자 표시를 요구한다).
+        bool others = Others;
+        string credit = others
+            ? string.Join("\r\n", new[] { source.Credit, $"원작: 「{source.Name}」 — {(source.Author.Length > 0 ? source.Author : "이름 없음")} (공유 발견물, {source.License})" }
+                                          .Where(x => x.Length > 0))
+            : source.Credit;
         var copy = source with
         {
             Uuid = Guid.NewGuid().ToString(),
             Name = $"{source.Name} 복사본",
             Lock = "",
-            Author = _example ? LastAuthor() : source.Author,
+            Author = _example || others ? LastAuthor() : source.Author,
+            Credit = credit,
             Version = UserDiscoveries.FormatVersion,
         };
 
@@ -612,15 +664,15 @@ public sealed class UserDiscoveryDialog : GameWindow
         var made = UserDiscoveries.Blank(LastAuthor());
         if (UserDiscoveries.Save(made) is { } why) { Tell($"짓지 못했습니다 — {why}"); return; }
         Refresh(made.Uuid);
-        // 자리부터 고른다 — 자리 없는 발견물은 어디서도 안 잡힌다.
-        Tell(PickArea()
-            ? "새 발견물을 지었습니다 — 나머지 칸을 채우고 「저장」을 눌러 주세요."
-            : "새 발견물을 지었습니다 — 「지도에서 고르기…」로 자리를 잡고 칸을 채운 뒤 「저장」을 눌러 주세요.");
+        // 지도는 저절로 띄우지 않는다 — 만들자마자 지도부터 나와 어리둥절했다(요청). 자리는 「지도에서 고르기…」로 잡는다.
+        _name.Focus();
+        Tell("새 발견물을 지었습니다 — 「지도에서 고르기…」로 자리를 잡고 칸을 채운 뒤 「저장」을 눌러 주세요.");
     }
 
     private void Save()
     {
         if (_example) { Tell("예제는 적을 수 없습니다 — 「새 발견물」을 눌러 새로 만들어 주세요."); return; }
+        if (Others) { Tell("다른 분이 올린 발견물은 고칠 수 없습니다 — 「복제」로 내 발견물을 만들어 고쳐 주세요."); return; }
         if (_editing is { } now && UserDiscoveries.IsLocked(now) && !_unlocked.Contains(now.Uuid))
         {
             Tell("잠긴 발견물입니다 — 비밀번호를 적고 「잠금 풀기」를 눌러 주세요.");
@@ -648,6 +700,11 @@ public sealed class UserDiscoveryDialog : GameWindow
             if (line.Kind == "item" && !int.TryParse(line.Text.Trim(), out _) && !UserItems.IsReference(line.Text))
             {
                 Tell($"「[아이템] {line.Text}」 — 그런 아이템이 없습니다. 「아이템 넣기…」로 골라 주세요.");
+                return;
+            }
+            if (line.Kind == "sound" && UserDiscoveries.SoundPart(line.Text) == null)
+            {
+                Tell($"「[효과음] {line.Text}」 — 효과음 번호는 0~{UserDiscoveries.SoundParts - 1} 입니다. 「효과음 넣기…」로 골라 주세요.");
                 return;
             }
         }
@@ -795,34 +852,45 @@ public sealed class UserDiscoveryDialog : GameWindow
         if (_example || _editing is not { } e) return;
         if (UserDiscoveries.All.All(l => l.Entry.Uuid != e.Uuid)) { Tell("먼저 「저장」해 주세요."); return; }
         if (UserDiscoveries.IsLocked(e) && !_unlocked.Contains(e.Uuid)) { Tell("잠긴 발견물은 비밀번호로 잠금을 풀어야 올릴 수 있습니다."); return; }
+        if (Others) { Tell("다른 분이 올린 발견물은 올릴 수 없습니다 — 「복제」로 내 발견물을 만들어 올려 주세요."); return; }
+        if (DiscoveryShare.StateOf(e.Uuid) is { Mine: true, Hash.Length: > 0 } was && !DiscoveryShare.ChangedSinceUpload(e.Uuid))
+        {
+            Tell($"올린 v{was.Rev} 와 같습니다 — 고친 뒤 「저장」하고 올려 주세요.");
+            return;
+        }
         _upload.IsEnabled = false;
         try
         {
             Tell("공유 목록을 확인하는 중입니다…");
-#if !ANDROID
-            bool update = (await DiscoveryShare.List())?.Any(s => s.Uuid == e.Uuid && s.Mine) == true;
-            if (ShareUploadDialog.Ask(this, e.Name, e.License, update) is not { } official) { Tell(""); return; }
+            var list = await DiscoveryShare.List();
+            if (list == null) { Tell(Lang.T("공유 목록을 받지 못했습니다.") + " " + DiscoveryShare.ListFailure); return; }
+            var there = list.FirstOrDefault(s => s.Uuid == e.Uuid);
+            if (there is { Mine: false })
+            {
+                // 같은 UUID 를 남이 먼저 올렸다 — 받아서 들인 것을 예전 판 앱에서 고친 경우다. 받은 것으로 적어 두고 막는다.
+                DiscoveryShare.SetState(e.Uuid, new DiscoveryShare.LocalState(false, there.Revision, ""));
+                Refresh(e.Uuid);
+                Tell("다른 분이 올린 발견물입니다 — 처음 올린 분만 고쳐 올릴 수 있습니다. 「복제」로 내 발견물을 만들어 올려 주세요.");
+                return;
+            }
+            if (ShareUploadDialog.Ask(this, e.Name, e.License, there?.Revision ?? 0) is not var (official, note)) { Tell(""); return; }
             Tell("올리는 중입니다…");
-            Tell(await DiscoveryShare.Upload(e.Uuid, official) is { } why
-                ? why
-                : $"「{e.Name}」 을 클라우드에 올렸습니다 — 저장해 둔 내용으로 올렸습니다.");
-#else
-            await Task.CompletedTask;
-#endif
+            if (await DiscoveryShare.Upload(e.Uuid, official, note) is { } why) { Tell(why); return; }
+            int rev = DiscoveryShare.StateOf(e.Uuid)?.Rev ?? 0;
+            Refresh(e.Uuid);
+            Tell($"「{e.Name}」 을 클라우드에 올렸습니다{(rev > 0 ? $"(v{rev})" : "")} — 저장해 둔 내용으로 올렸습니다.");
         }
-        finally { _upload.IsEnabled = !_example; }
+        finally { _upload.IsEnabled = !_example && !Others; }
     }
 
     /// <summary>「공유 발견물」 창 — 받아서 들인 것이 있으면 목록을 다시 읽는다.</summary>
     private void OpenShared()
     {
-#if !ANDROID // 안드로이드판은 클라우드 공유를 뺐다
         if (SharedDiscoveryDialog.Open(this, _game) is { } got)
         {
             Refresh(got);
             RefreshItems(_itemEditing?.Uuid);
         }
-#endif
     }
 
     /// <summary>비밀번호로 잠금을 푼다 — 이 창을 연 동안만 풀려 있다.</summary>
@@ -860,6 +928,34 @@ public sealed class UserDiscoveryDialog : GameWindow
         if (end < 0) _scene.Text = _scene.Text.TrimEnd('\n') + (_scene.Text.Length > 0 ? "\n" : "") + line;
         else _scene.Text = _scene.Text.Insert(end + 1, line + "\n");
         Tell($"장면에 「{line}」 을 넣었습니다 — 이긴 갈래 등 원하는 자리로 옮기고 「저장」을 눌러 주세요.");
+    }
+
+    /// <summary>
+    /// 효과음 고르기 창을 띄워, 고른 효과음을 「[효과음] 번호」 줄로 장면의 커서 자리 줄 뒤에 넣는다. 커서 줄이 이미 효과음 줄이면
+    /// 그 번호로 창을 열고, 고르면 그 줄을 바꾼다.
+    /// </summary>
+    private void InsertSound()
+    {
+        string text = _scene.Text.Replace("\r\n", "\n");
+        var lines = text.Split('\n').ToList();
+        int caret = Math.Min(_scene.CaretIndex, text.Length);
+        // 커서가 든 줄 — 칸이 줄을 접어 보이므로 TextBox 의 줄 번호가 아니라 줄바꿈 수로 센다.
+        int row = text.Length == 0 ? -1 : text.AsSpan(0, caret).Count('\n');
+        bool onSound = row >= 0 && row < lines.Count && lines[row].TrimStart().StartsWith("[효과음]");
+        int now = onSound ? UserDiscoveries.SoundPart(lines[row].Trim()[5..]) ?? -1 : -1;
+        if (SoundPickerDialog.Pick(this, _game, now) is not int part) return;
+        string line = SoundPickerDialog.SceneLine(part);
+        if (onSound)
+        {
+            lines[row] = line;
+            _scene.Text = string.Join("\n", lines);
+            Tell($"효과음 줄을 「{line}」 로 바꿨습니다 — 「저장」을 눌러 주세요.");
+            return;
+        }
+        int end = text.IndexOf('\n', caret);
+        if (end < 0) _scene.Text = text.TrimEnd('\n') + (text.Length > 0 ? "\n" : "") + line;
+        else _scene.Text = text.Insert(end + 1, line + "\n");
+        Tell($"장면에 「{line}」 을 넣었습니다 — 소리를 낼 대사 앞으로 옮기고 「저장」을 눌러 주세요.");
     }
 
     /// <summary>
@@ -1005,6 +1101,25 @@ public sealed class UserDiscoveryDialog : GameWindow
     /// (<see cref="_bookIdTitle"/> 과 달라지면) 버리고 제목으로 잇는다.
     /// </summary>
     private string _bookId = "", _bookIdTitle = "";
+
+    /// <summary>책 칸 앞의 책 번호 — 칸의 제목과 같은 책들의 번호(언어만 다른 같은 제목이 여러 권이면 「12 · 140」). 없으면 「-」.</summary>
+    private readonly TextBlock _bookNo = new()
+    {
+        MinWidth = 36, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0),
+        Foreground = Brushes.DimGray, Text = "-",
+    };
+
+    /// <summary>책 칸 글로 책 번호를 다시 적는다. 더한 책은 고른 고유 번호(<see cref="_bookId"/>)로 먼저 찾는다.</summary>
+    private void ShowBookNo()
+    {
+        string title = _book.Text.Trim();
+        var books = _game?.Books?.Books ?? [];
+        var hit = _bookId.Length > 0 && _book.Text == _bookIdTitle
+            ? books.Where(b => b.Uuid == _bookId).ToList()
+            : [];
+        if (hit.Count == 0 && title.Length > 0) hit = books.Where(b => b.Title == title).ToList();
+        _bookNo.Text = hit.Count == 0 ? "-" : string.Join(" · ", hit.Select(b => b.Index).Distinct().OrderBy(i => i));
+    }
 
     /// <summary>책 고르기 창을 띄워 힌트를 실을 책을 고른다.</summary>
     private void PickBook()
@@ -1252,9 +1367,11 @@ public sealed class UserDiscoveryDialog : GameWindow
 
     /// <summary>창을 띄운다.</summary>
     /// <param name="tab">처음 보일 탭 이름(「아이템」 따위). null 이면 「발견물」.</param>
-    public static void Show(Window? owner, Func<DiscoveryAreaPicker.Map?>? map, Engine.Game? game = null, string? tab = null)
+    /// <param name="pick">처음 고를 발견물의 UUID. null 이면 지어 둔 첫 것.</param>
+    public static void Show(Window? owner, Func<DiscoveryAreaPicker.Map?>? map, Engine.Game? game = null, string? tab = null,
+                            string? pick = null)
     {
-        var window = new UserDiscoveryDialog(map, game);
+        var window = new UserDiscoveryDialog(map, game) { _startPick = pick };
         if (owner != null) window.Owner = owner;
         if (tab != null)
             window._tabs.SelectedItem = window._tabs.Items.OfType<TabItem>().FirstOrDefault(t => (string)t.Header == tab) ?? window._tabs.Items[0];

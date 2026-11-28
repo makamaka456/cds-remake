@@ -61,6 +61,51 @@ public sealed partial class WorldMapWindow
         && _game.Player.Ships.Count > 0 && !OverlayNotes.Held
             ? _game.Player.DaysAtSea : -1;
 
+    /// <summary>모드 「빠른 메뉴」 ☰ 단추 자리(판 점) — 지도 오른쪽 위, 항해 일수 동그라미와 같은 들여(PC 판 SeaQuickButton · DaysInset).</summary>
+    internal const double QuickInset = 10, QuickSize = 36;
+
+    /// <summary>
+    /// 모드 「빠른 메뉴」(원본 v1.2.41) ☰ 단추를 그릴지 — PC 판 SyncQuickButton 의 조건 그대로(바다 · 배 있음 · 지도가 앞).
+    /// 안드로이드는 단추를 덧그림 판(MapOverlay)이 그리고, 누른 자리는 MainActivity 가 <see cref="QuickHit"/> 로 가린다.
+    /// </summary>
+    public bool QuickShown =>
+        GameSettings.SeaQuickMenu && _started && OnMap && !_host.IsOnLand && !_host.InCity
+        && _game.Player.Ships.Count > 0 && !OverlayNotes.Held;
+
+    /// <summary>지도 판 점(가로 0~<see cref="MapBoardWidth"/>, 세로는 지도 윗변부터) 한 곳이 ☰ 단추 위인지.</summary>
+    public bool QuickHit(double boardX, double boardY)
+    {
+        if (!QuickShown) return false;
+        double left = MapBoardWidth - QuickInset - QuickSize;
+        // 손가락이라 둘레를 6점 넉넉히 잡는다.
+        return boardX >= left - 6 && boardX <= left + QuickSize + 6 && boardY >= QuickInset - 6 && boardY <= QuickInset + QuickSize + 6;
+    }
+
+    /// <summary>
+    /// 빠른 메뉴 — 함대정보 · 실린 짐(PC 판 OpenQuickMenu 그대로). 여는 동안 배를 세우고, 닫히면 고른 창을 연 뒤 다시 간다.
+    /// </summary>
+    internal void OpenQuickMenu()
+    {
+        if (!QuickShown || _host.Paused || _asking) return;
+        _host.Paused = true;
+        Action? next = null;
+        var menu = new GameMenuHost(this);
+        menu.Closed += () => Dispatcher.BeginInvoke(() =>
+        {
+            try { next?.Invoke(); }
+            finally { if (!_asking && !_host.SeaBlocked) _host.Paused = false; }
+        });
+        menu.Open(() => new GameMenu("", null,
+            ("함대정보", () => { next = () => FleetInfoDialog.Show(this, _game.Player, CoordLine(), _game.Items,
+                                                                 c => GameInfo.CargoLabel(_game, c),
+                                                                 (w, c) => GoodsInfoDialog.Show(w, _game, c.Kind, c.Shelf), _game);
+                                 menu.Close(); }),
+            ("실린 짐", () => { next = () => FleetInfoDialog.ShowCargo(this, _game.Player, c => GameInfo.CargoLabel(_game, c),
+                                                                     (w, c) => GoodsInfoDialog.Show(w, _game, c.Kind, c.Shelf), _game);
+                                menu.Close(); }),
+            ("취소", menu.Close)));
+    }
+
     /// <summary>지금 비 · 눈(그림은 덧그림 판이 그린다).</summary>
     public SeaWeather.Kind Weather { get; private set; } = SeaWeather.Kind.None;
 
@@ -749,6 +794,8 @@ public sealed partial class WorldMapWindow
             : "",
         CityName = _game.CityName,
         Faces = _game.Faces,
+        // 「여급」 탭에서 얼굴 그림을 새로 넣으면 초상화 벌을 다시 읽는다(원본 v1.2.51).
+        ReloadFaces = () => { _game.ReloadFaces(); return _game.Faces; },
     });
 
     /// <summary>

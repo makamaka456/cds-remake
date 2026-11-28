@@ -48,12 +48,18 @@ public class GameWindow : Window
     {
         EventManager.RegisterClassHandler(typeof(GameWindow), Keyboard.KeyDownEvent,
                                           new KeyEventHandler(OnAnyKey));
+        // 쪽지 창(함대 · 기능 쪽지, ☰ 단추 따위)도 초점을 쥘 수 있다 — 그때 단축키가 안 먹었다(버그 리포트 #75~#77).
+        EventManager.RegisterClassHandler(typeof(Window), Keyboard.KeyDownEvent,
+                                          new KeyEventHandler(OnOtherWindowKey));
 
         // 상자 밑에 깔린 창은 손도 글쇠도 안 받는다. 지도 창은 GameWindow 가 아니라서 Window 에 건다.
         EventManager.RegisterClassHandler(typeof(Window), Keyboard.PreviewKeyDownEvent,
                                           new KeyEventHandler(OnKeyUnderBox));
         EventManager.RegisterClassHandler(typeof(Window), Mouse.PreviewMouseDownEvent,
                                           new MouseButtonEventHandler(OnMouseUnderBox));
+        // 단축키가 안 먹는 까닭을 잡으려고 글쇠마다 받은 창 · 초점을 적어 둔다(버그 리포트 #78) — 다른 처리기가 삼킨 것도 본다.
+        EventManager.RegisterClassHandler(typeof(Window), Keyboard.PreviewKeyDownEvent,
+                                          new KeyEventHandler(NoteKey), handledEventsToo: true);
         EventManager.RegisterClassHandler(typeof(Window), Mouse.PreviewMouseUpEvent,
                                           new MouseButtonEventHandler(OnMouseUnderBox));
     }
@@ -142,9 +148,47 @@ public class GameWindow : Window
         if (e.RoutedEvent == Mouse.PreviewMouseDownEvent && !box.IsActive) box.Activate();
     }
 
+    /// <summary>
+    /// GameWindow 가 아닌 <b>쪽지 창</b>에 온 글쇠 — 그 주인 창에서 누른 것처럼 공용 단축키를 돈다. 개발 도구 창 같은 딴 창에서
+    /// D · R 이 게임을 움직이면 안 되니 쪽지 갈래만 받는다.
+    /// </summary>
+    private static void OnOtherWindowKey(object sender, KeyEventArgs e)
+    {
+        if (sender is not (FleetLabelWindow or SkillOverlayWindow or SeaQuickButton or SeaDaysBadge)) return;
+        var window = (Window)sender;
+        OnAnyKey(Alive(window.Owner) ?? window, e);
+    }
+
+    /// <summary>최근 글쇠 기록 — 버그 리포트 「keys」 칸에 싣는다(<see cref="RecentKeys"/>).</summary>
+    private static readonly Queue<string> KeyLog = new();
+
+    /// <summary>최근 글쇠 기록, 오래된 것부터 — 「시각 글쇠 받은 창 / 초점 → 결과」.</summary>
+    internal static string[] RecentKeys() { lock (KeyLog) return [.. KeyLog]; }
+
+    private static void Log(string line)
+    {
+        lock (KeyLog)
+        {
+            KeyLog.Enqueue($"{DateTime.Now:HH:mm:ss} {line}");
+            while (KeyLog.Count > 16) KeyLog.Dequeue();
+        }
+    }
+
+    private static void NoteKey(object sender, KeyEventArgs e)
+    {
+        // 창마다 미리 보기가 한 번씩 올라오니 맨 처음 받은 창(원래 초점 창)에서만 적는다.
+        if (e.Key is Key.LeftShift or Key.RightShift or Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt) return;
+        if (!ReferenceEquals(sender, Window.GetWindow(e.OriginalSource as DependencyObject ?? (DependencyObject)sender))) return;
+        var focus = Keyboard.FocusedElement;
+        var active = Application.Current?.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive);
+        Log($"{e.Key} 창 {sender.GetType().Name} · 초점 {focus?.GetType().Name ?? "없음"} · 활성 {active?.GetType().Name ?? "없음"}"
+            + (Keyboard.Modifiers != ModifierKeys.None ? $" · 고침 {Keyboard.Modifiers}" : "") + (e.Handled ? " · 이미 받음" : ""));
+    }
+
     private static void OnAnyKey(object sender, KeyEventArgs e)
     {
-        if (e.Handled || Keyboard.Modifiers != ModifierKeys.None) return;
+        if (e.Handled) { Log($"  {e.Key} 단축키 건너뜀 — 앞에서 받음({sender.GetType().Name})"); return; }
+        if (Keyboard.Modifiers != ModifierKeys.None) { Log($"  {e.Key} 단축키 건너뜀 — 고침 {Keyboard.Modifiers}"); return; }
         if (e.OriginalSource is TextBoxBase or PasswordBox) return;
         if (sender is not Window window) return;
 

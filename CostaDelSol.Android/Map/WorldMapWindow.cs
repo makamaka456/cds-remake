@@ -134,9 +134,20 @@ public sealed partial class WorldMapWindow : Window
             });
             return "";
         }
-        if (_host.SeaBlocked || _host.IsOnLand) return Lang.T("바다에 있을 때만 자동이동할 수 있습니다");
+        if (_host.SeaBlocked) return Lang.T("바다에 있을 때만 자동이동할 수 있습니다");
+        if (_host.IsOnLand)
+        {
+            // 육지면 모드 「뭍 자동이동」으로 걸어간다 — 발견물 지도에서만 되던 것을 세계지도 창에도(요청).
+            if (!GameSettings.LandAutoWalk) return Lang.T("육지에서 걸어가려면 모드 창 「실험」 탭의 「뭍 자동이동」을 켜 주세요");
+            var (walked, said) = _host.StartAutoWalk(cellX, cellY);
+            if (!walked) return Lang.T(said);
+            CloseCommandForAutoMove();
+            Say($"{WorldMapHost.SpotText(cellX, cellY)}까지 걸어갑니다");
+            return "";
+        }
         var (ok, message) = _host.StartAutoSail(cellX, cellY);
         if (!ok) return message;
+        CloseCommandForAutoMove();
         NavStarted("livemap");
         // 「그곳까지」 대신 짚은 자리의 위도 · 경도(요청).
         Say($"{WorldMapHost.SpotText(cellX, cellY)}까지 {message}");
@@ -197,9 +208,21 @@ public sealed partial class WorldMapWindow : Window
         }
         var (ok, message) = _host.StartAutoSail(goal.X, goal.Y, goal.City, goal.Exact, goal.Kind);
         if (!ok) { _sailTo = -1; return message; }
+        CloseCommandForAutoMove();
         NavStarted(goal.Tag + ":map");
         Say($"[{name}]까지 {message}");
         return "";
+    }
+
+    /// <summary>
+    /// 세계지도 창에서 자동이동을 걸면 떠 있던 커맨드 창을 닫는다 — 커맨드 창이 떠 있는 동안 게임이 서 있어,
+    /// 세계지도만 닫히고 커맨드 창을 손으로 닫아야 떠났다(요청).
+    /// </summary>
+    private void CloseCommandForAutoMove()
+    {
+        if (!CommandMenu.IsOpen) return;
+        CommandMenu.Close();
+        if (!_asking && !_host.SeaBlocked) _host.Paused = false;
     }
 
     /// <summary>자동항해를 걸었다 — 무엇을 골랐는지 적는다(<see cref="PlayStats.Nav"/>).</summary>
@@ -1954,6 +1977,7 @@ public sealed partial class WorldMapWindow : Window
                 _host.PixelFilter = GameSettings.PixelFilter;
                 _host.ShipWake = GameSettings.ShipWake;
                 _host.LandDetail = GameSettings.LandDetail;
+                if (GameSettings.Dk4MapArt) _host.Dk4Art = true;
                 // 도시 분리는 늘 켠다 — 도시 그림을 바탕 지형 위에 따로 얹어야 고해상도 바다·세부 질감·도트 필터가 그림을 안 건드린다.
                 _host.CitySprites = true;
             }
@@ -2065,6 +2089,8 @@ public sealed partial class WorldMapWindow : Window
             _game.Player.RestoreInvestments(saved.Investments);
             _game.Player.RestoreGrowthFunds(saved.GrowthFunds);
             _game.Player.RestoreGoodsRates(saved.GoodsRates);
+            _game.Player.RestoreGoodsSold(saved.GoodsSold);
+            _game.Player.SetCityInfoTipMonth(saved.CityInfoTipMonth ?? 0);
             _host.RefreshGrownCities();
             _game.Player.RestoreFoundDates(saved.FoundOn);
             // 찾은 사람·보고한 사람 이름. 이 칸 앞의 세이브는 지금 제독 이름으로 본다.
@@ -2741,6 +2767,9 @@ public sealed partial class WorldMapWindow : Window
         // 가는 길에 스치는 딴 항구는 묻지 않는다 — 물음창이 뜰 때마다 배가 서면 자동이 아니다.
         bool bound = _sailTo >= 0 && !byLand;
         if (bound && city != _sailTo) return;
+        // 도시가 아니라 자리로 건 자동이동(세계지도 「여기로 자동이동」 · 발견물 지도 Shift+오른쪽 · 뭍 자동이동)도 스치는 도시는
+        // 묻지 않는다 — 세비야에서 지중해로 가다 세우타에 걸려 입항 물음이 떴다(버그 리포트 #74). 멎은 뒤 그 자리가 도시면 그때 묻는다.
+        if (_sailTo < 0 && _host.AutoSailing) return;
         _askedCity = city;
 
         var name = _game.CityName(city);
@@ -3276,7 +3305,9 @@ public sealed partial class WorldMapWindow : Window
 
         for (int city = 0; city < CityExeTable.Count; city++)
         {
-            bool standing = _game.Player.ScriptedCities.TryGetValue(city, out bool set) ? set
+            // 더한 도시(나소 따위)는 모드로 선다(CityFounding.AddedOn).
+            bool standing = city >= CityExeTable.ExeCount ? CityFounding.Standing(city, _game.Player.Date)
+                            : _game.Player.ScriptedCities.TryGetValue(city, out bool set) ? set
                             : !CityFounding.Hidden.Contains(city) || up.Contains(city);
             if (!standing || !_game.CityKnown(city)) gone.Add(city);
         }
@@ -5022,6 +5053,7 @@ public sealed partial class WorldMapWindow : Window
         var rng = _game.Random;
 
         bool over = false;
+        string? chaseBoss = null;
         _asking = true;
         _host.Paused = true;
         try
@@ -5036,6 +5068,7 @@ public sealed partial class WorldMapWindow : Window
                                                 && _game.Sponsors.IsSeated(s, year)).ToList();
                 if (seated.Count > 0) chasers = seated;
                 var who = chasers[rng.Next(chasers.Count)];
+                chaseBoss = who.Sponsor;
                 var boss = _game.Sponsors?.FindByName(who.Sponsor);
                 // 서식 0x0055F6A8 「네가 %s%s군. 찾고 있었다! %s%s 너를 토벌하라는 명령이다. 각오해라.」 —
                 // 제독 이름 조사는 갈래 10(로/으로, 0x004556CD), 후원자 이름 조사는 갈래 13(로부터/으로부터,
@@ -5099,6 +5132,8 @@ public sealed partial class WorldMapWindow : Window
                 GameOver(GameOverDialog.FleetLost);   // 해전 패배는 까닭 2(0x0044386D)
                 over = true;
             }
+            else if (chaseBoss != null && outcome is SeaCombatDialog.Outcome.Won or SeaCombatDialog.Outcome.EnemyRetreated)
+                ChaseFunds(chaseBoss, face);
         }
         finally
         {
@@ -5108,6 +5143,24 @@ public sealed partial class WorldMapWindow : Window
 
         // 창을 되돌리는 것은 try 밖에서 한다 — 안에서 하면 닫히는 창에 잠금을 풀게 된다.
         if (over) ReturnToTitle();
+    }
+
+    /// <summary>추격대 하나를 꾸리는 데 후원자가 쓰는 돈(닢) — 재력 17만~100만 닢이면 2~10번 물리치면 손을 뗀다.</summary>
+    private const int ChaseCost = 100_000;
+
+    /// <summary>
+    /// 추격대를 물리쳤다 — 보낸 후원자의 돈이 그만큼 줄고, 재력을 다 쓰면 추격을 그만둔다(요청 — 후원자 자금도 끝이 있다).
+    /// 원본은 결판을 내기 전까지 끝없이 보낸다.
+    /// </summary>
+    private void ChaseFunds(string sponsor, uint[]? face)
+    {
+        int spent = _game.Player.SpendOnChase(sponsor, ChaseCost);
+        int wealth = _game.Sponsors?.FindByName(sponsor)?.Wealth ?? 0;
+        if (spent < wealth) return;
+        _game.Player.SettleBetrayal(sponsor);
+        string lord = _game.Sponsors?.FindByName(sponsor)?.Name ?? sponsor;
+        ConfirmDialog.Tell(this, $"제독, {lord}{GameUi.Josa(lord, "은", "는")} 추격대를 꾸릴 돈이 바닥난 모양입니다. 이제 더는 쫓아오지 않을 겁니다.",
+                           "", face);
     }
 
     /// <summary>
@@ -6336,9 +6389,8 @@ public sealed partial class WorldMapWindow : Window
             // 예전에는 그때도 버려질 판으로 이야기 대본이 돌고 갈매기가 날았다.
             if (!dialog.Sailed && !dialog.Explored) return;
 
-            // 도시에서 한 일의 셈은 나설 때 한 덩이로 보낸다 — 몇 분마다 보내면 받는 곳(D1)의 하루 한도가 찬다.
+            // 주인공 기록만 고쳐 둔다 — 셈은 끌 때 한 번에 보낸다(PlayStats.Close).
             NoteHero();
-            PlayStats.FlushOnLeave();
 
             // 나선 자리에서 하루를 새로 센다 — 들어오기 전에 쌓인 눈금이 남아 있으면 나서자마자 날이 넘어가
             // 규율이 깎였다. 원본에 있는 것이 아니라 우리가 넣은 것이다.

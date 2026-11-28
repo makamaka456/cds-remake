@@ -99,6 +99,7 @@ public sealed class MapOverlay : View
         _map.MapBoardWidth = Width / Math.Max(0.01f, board);
         System.Windows.WpfHost.DrawMapLayers(canvas, board, 29);
         DrawSeaDays(canvas, board);
+        DrawQuickButton(canvas, board);
         PostInvalidateOnAnimation();
     }
 
@@ -124,6 +125,33 @@ public sealed class MapOverlay : View
         _daysText.SetShadowLayer(2 * board, 1.2f * board, 1.2f * board, Color.Black);
         canvas.DrawText(days.ToString(), cx, cy + _daysText.TextSize / 3, _daysText);
     }
+
+    /// <summary>
+    /// 모드 「빠른 메뉴」 ☰ 단추 — 지도 오른쪽 위(PC 판 SeaQuickButton 과 같은 36점 · 모서리 5 · 색). 누르는 것은 MainActivity 가 가린다.
+    /// </summary>
+    private void DrawQuickButton(Canvas canvas, float board)
+    {
+        if (!_map.QuickShown) return;
+        float size = (float)WorldMapWindow.QuickSize * board;
+        float left = (float)(_map.MapBoardWidth - WorldMapWindow.QuickInset - WorldMapWindow.QuickSize) * board;
+        float top = (float)WorldMapWindow.QuickInset * board;
+        var box = new RectF(left, top, left + size, top + size);
+        canvas.DrawRoundRect(box, 5 * board, 5 * board, _daysFill);
+        _daysEdge.SetStyle(Paint.Style.Stroke);
+        _daysEdge.StrokeWidth = 2 * board;
+        box.Inset(board, board);
+        canvas.DrawRoundRect(box, 4 * board, 4 * board, _daysEdge);
+        // ☰ — 글꼴에 없을 수 있어 가로줄 셋으로 긋는다.
+        _quickLine.StrokeWidth = 2.6f * board;
+        float cx = left + size / 2, half = size * 0.26f;
+        for (int i = -1; i <= 1; i++)
+        {
+            float y = top + size / 2 + i * size * 0.2f;
+            canvas.DrawLine(cx - half, y, cx + half, y, _quickLine);
+        }
+    }
+
+    private readonly Paint _quickLine = new() { AntiAlias = true, Color = Color.White, StrokeCap = Paint.Cap.Round };
 
     private readonly Paint _arrow = new() { AntiAlias = true, StrokeCap = Paint.Cap.Round };
     private readonly Android.Graphics.Path _head = new();

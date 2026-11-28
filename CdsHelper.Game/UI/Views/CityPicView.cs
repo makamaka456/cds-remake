@@ -436,6 +436,27 @@ public sealed class CityPicView : GameWindow, ITownScreen, IGateStage
             raised.Children.Add(house);
         }
 
+        // 더한 도시(나소 따위)의 건물 — 배경 그림에는 건물이 없고, 원본 도시 그림에서 오려 낸 건물을 자택처럼 한 겹 위에 얹는다(AddedCities).
+        foreach (var b in game.Buildings?.InCity(cityId) ?? [])
+        {
+            if (Local.Helpers.AddedCities.BuildingArt(cityId, b.Code) is not { } px) continue;
+            var sprite = BitmapSource.Create(BuildingSprites.BoxW, BuildingSprites.BoxH, 96, 96,
+                                             PixelFormats.Bgra32, null, px, BuildingSprites.BoxW * 4);
+            sprite.Freeze();
+            var piece = new Image
+            {
+                Source = sprite,
+                Width = BuildingSprites.BoxW * _pic,
+                Height = BuildingSprites.BoxH * _pic,
+                Stretch = Stretch.Fill,
+            };
+            RenderOptions.SetBitmapScalingMode(piece, GameUi.SpriteScaling);
+            Upscaled(piece, sprite, BuildingSprites.BoxW, BuildingSprites.BoxH);
+            Canvas.SetLeft(piece, b.X * _pic);
+            Canvas.SetTop(piece, b.Y * _pic);
+            raised.Children.Add(piece);
+        }
+
         var picBox = new Grid
         {
             Width = image.Width,
@@ -769,7 +790,7 @@ public sealed class CityPicView : GameWindow, ITownScreen, IGateStage
         // 말은 그 도시 나라 말이다 — 제독 수준으로 뭉개 들린다(0x004780E0).
         int language = _game.Nations?.Find(_game.CityRows?.NationOf(_cityId) ?? -1)?.Language ?? -1;
         int mine = language >= 0 && language < Skill.Languages.Length
-            ? _player.TongueOf(Skill.Languages[language]) : Skill.MaxLevel;
+            ? _player.SpeaksOf(Skill.Languages[language]) : Skill.MaxLevel;
 
         // 부하 가운데 그 말을 더 잘 아는 사람이 있으면 그 사람이 옮겨 준다(0x00492F47 → 0x0047CD20) —
         // 그 사람 수준으로 뭉갠 글을 그 얼굴로 「[%s]라고 말하고 있는 것 같습니다.」(0x0053BDE8) 한다.
@@ -800,7 +821,7 @@ public sealed class CityPicView : GameWindow, ITownScreen, IGateStage
         // 말을 모르는 나라(원주민 마을 따위)면 다 알아듣는 것으로 둔다.
         if (spoken.Count == 0) return new(Skill.MaxLevel, null, 0);
 
-        int mine = spoken.Max(i => _player.TongueOf(Skill.Languages[i]));
+        int mine = spoken.Max(i => _player.SpeaksOf(Skill.Languages[i]));
         uint[]? relayer = null;
         int best = mine;
         if (_game.World?.People is { } people)
@@ -1153,7 +1174,7 @@ public sealed class CityPicView : GameWindow, ITownScreen, IGateStage
 
         int language = _game.Nations?.Find(_game.CityRows?.NationOf(_cityId) ?? -1)?.Language ?? -1;
         int mine = language >= 0 && language < Skill.Languages.Length
-            ? _player.TongueOf(Skill.Languages[language]) : Skill.MaxLevel;
+            ? _player.SpeaksOf(Skill.Languages[language]) : Skill.MaxLevel;
         if (mine < 2) return;
 
         // 갈래마다 표에서 처음 걸리는 사람이다(0x00473800).
@@ -1998,6 +2019,9 @@ public sealed class CityPicView : GameWindow, ITownScreen, IGateStage
             _photoWindow = null;
             _bgm?.Play(_cityTrack);
             _guests?.Left();
+            // 시설에서 함대 · 부하가 바뀌었을 수 있다(항구 함대편성, 술집 부하 들이기 따위) — 나설 때 쪽지를 고쳐 쓴다.
+            RefreshShipLabel();
+            _skillNote?.Refresh(_game);
 
             // 이번에 든 후원자 건물에서 계약을 맺었으면 나설 때 「후원자 건물 나섬」(갈래 5)을 올린다 — 원본의
             // 나서기(0x0044E6C0)는 나가기 줄 · ESC · 설득 끝 어느 길로 나서든 돌고, [+0xC0](계약을 맺음, 0x004AF3C9)이
@@ -2469,7 +2493,9 @@ public sealed class CityPicView : GameWindow, ITownScreen, IGateStage
                 Wed: Home.CanLeaveHeir(_player),
                 CanExile: facility.Kind == FacilityKind.Palace && Engine.Town.Exile.Offered(_player, _cityId, _game.CityRows, _game.Nations),
                 ExileReady: facility.Kind == FacilityKind.Palace
-                            && Engine.Town.Exile.Ready(_player, _cityId, patron == null ? -1 : _player.ClosenessOf(patron.Name)));
+                            && Engine.Town.Exile.Ready(_player, _cityId, patron == null ? -1 : _player.ClosenessOf(patron.Name)),
+                CanJoinPirates: facility.Kind == FacilityKind.Other && code == PiracyGovernorCode
+                                && Engine.Town.Piracy.Offered(_player, _cityId));
 
     /// <summary>
     /// 그 건물에 <b>해설</b> 줄이 붙는지 — 발견물인 건물을 이미 발견했고 해설 글이 있을 때다.
@@ -2691,7 +2717,7 @@ public sealed class CityPicView : GameWindow, ITownScreen, IGateStage
     /// <summary>이 고장 술집이 파는 술. 도시 표의 지역 무리로 고른다.</summary>
     private List<DrinkTable.Drink> Drinks =>
         _drinks ??= _game.Drinks is { } table && _game.CityRows is { } rows
-            ? table.InRegion(rows.RegionOf(_cityId))
+            ? table.InCity(_cityId, rows.RegionOf(_cityId))
             : [];
 
     private List<DrinkTable.Drink>? _drinks;
@@ -2723,7 +2749,7 @@ public sealed class CityPicView : GameWindow, ITownScreen, IGateStage
             if (_game.CityRows is not { } rows || _game.Nations is not { } nations) return 0;
             if (nations.Find(rows.NationOf(_cityId)) is not { } nation) return 0;
             return nation.Language >= 0 && nation.Language < Skill.Languages.Length
-                ? _player.TongueOf(Skill.Languages[nation.Language])
+                ? _player.SpeaksOf(Skill.Languages[nation.Language])
                 : 0;
         }
     }
@@ -2943,12 +2969,14 @@ public sealed class CityPicView : GameWindow, ITownScreen, IGateStage
                           c => (_game.Goods?.Find(c.Kind)?.Name ?? $"교역품 {c.Kind}",
                                 c.Origin >= 0 ? $"{_game.CityName(c.Origin)}산" : ""));
 
-    void ITownScreen.BuyShip() => Yard.BuyShip();
-    void ITownScreen.SpecialOrder() => Yard.SpecialOrder();
+    // 배를 사고팔고 고치면 함대 쪽지를 곧바로 고쳐 쓴다 — 도시 창 Activated 만 믿었더니, 구입 창이 닫히면
+    // 시설 명령 창이 초점을 받아 도시 창이 활성화되지 않아 쪽지가 옛 함대로 남았다(버그 리포트 #84).
+    void ITownScreen.BuyShip() { Yard.BuyShip(); RefreshShipLabel(); }
+    void ITownScreen.SpecialOrder() { Yard.SpecialOrder(); RefreshShipLabel(); }
     bool ITownScreen.CanSpecialOrder => Yard.CanSpecialOrder;
-    void ITownScreen.SellShip() => Yard.SellShip();
-    void ITownScreen.RepairShip() => Yard.RepairShip();
-    void ITownScreen.RefitShip() => Yard.RefitShip();
+    void ITownScreen.SellShip() { Yard.SellShip(); RefreshShipLabel(); }
+    void ITownScreen.RepairShip() { Yard.RepairShip(); RefreshShipLabel(); }
+    void ITownScreen.RefitShip() { Yard.RefitShip(); RefreshShipLabel(); }
 
     void ITownScreen.BuyGoods() => Shop.Buy();
     void ITownScreen.SellGoods() => Shop.Sell();
@@ -3010,7 +3038,7 @@ public sealed class CityPicView : GameWindow, ITownScreen, IGateStage
         string needs = $"{nationName}에 망명하려면 다음이 필요합니다{nl}"
                        + $"· 명성 {Engine.Town.Exile.Fame} 이상 (지금 {_player.Fame}){nl}"
                        + $"· 금화 {Engine.Town.Exile.Fee}닢 (지금 {_player.Gold}닢){nl}"
-                       + $"망명하면 국적이 {nationName}(으)로 바뀌고 자택도 {_player.CityName}(으)로 옮겨집니다";
+                       + $"망명하면 국적이 {nationName}{GameUi.Josa(nationName, "으로", "로")} 바뀌고 자택도 {_player.CityName}{GameUi.Josa(_player.CityName, "으로", "로")} 옮겨집니다";
         if (!Engine.Town.Exile.Affords(_player))
         {
             NoticeDialog.Show(owner, needs + nl + (_player.Fame < Engine.Town.Exile.Fame ? "명성이 모자랍니다" : "금화가 모자랍니다"),
@@ -3023,13 +3051,59 @@ public sealed class CityPicView : GameWindow, ITownScreen, IGateStage
         if (!_player.Pay(Engine.Town.Exile.Fee)) return;
         _player.Fame -= Engine.Town.Exile.FameCost;
 
+        // 해적이 망명해 돌아가면 해적 가담으로 내려진 수배가 풀린다(Piracy).
+        if (Engine.Town.Piracy.IsPirate(_player)) Engine.Town.Piracy.Pardon(_player, _game.CityRows, _game.Nations);
         _player.Nation = nation;
         _player.SetHomePort(_cityId);
         // 자택이 이 도시에 선다 — 도시 그림을 다시 열지 않아도 곧바로 들어가지게 판을 얹는다.
         if (Standing(_cityId).FirstOrDefault(b => b.Code == CityExeTable.HomeCode) is { } home
             && !_spots.Any(s => s.Building.Code == home.Code))
             AddSpot(home, _pic);
-        GameDialog.Show(owner, $"{nationName}에 망명했습니다{Environment.NewLine}자택이 {_player.CityName}(으)로 옮겨졌습니다");
+        GameDialog.Show(owner, $"{nationName}에 망명했습니다{Environment.NewLine}자택이 {_player.CityName}{GameUi.Josa(_player.CityName, "으로", "로")} 옮겨졌습니다");
+        Menu.Refresh();
+    }
+
+    /// <summary>나소 총독부의 건물 코드 — 「해적 가담」 줄이 서는 자리.</summary>
+    private const int PiracyGovernorCode = 12;
+
+    /// <summary>
+    /// 나소 총독부 「해적 가담」 — 해적 공화국으로 국적과 자택을 옮기고, 모든 나라의 모든 후원자가 수배를 내린다(<see cref="Engine.Town.Piracy"/>).
+    /// </summary>
+    /// <remarks>계약 중 · 의뢰 중이면 망명처럼 아래 띠에 적고 막는다. 고르기 전에 무엇이 달라지는지 묻는다.</remarks>
+    void ITownScreen.JoinPirates(int code)
+    {
+        if (!Engine.Town.Piracy.Offered(_player, _cityId)) return;
+        var owner = Menu.Window ?? this;
+        if (Engine.Town.Exile.Busy(_player) is { } why)
+        {
+            (Owner as WorldMapWindow)?.Say(why);
+            _game.Sfx?.Play(SoundBank.BandNoticePart);
+            return;
+        }
+
+        string nationName = _game.Nations?.Find(Engine.Town.Piracy.Nation)?.Name ?? "해적 공화국";
+        string nl = Environment.NewLine;
+        if (!ConfirmDialog.Ask(owner, $"{nationName}에 가담하겠습니까?{nl}"
+                                      + $"· 국적이 {nationName}{GameUi.Josa(nationName, "으로", "로")} 바뀌고 자택이 {_player.CityName}{GameUi.Josa(_player.CityName, "으로", "로")} 옮겨집니다{nl}"
+                                      + $"· 항구를 가진 모든 나라와 적대가 됩니다{nl}"
+                                      + $"· 모든 나라의 모든 후원자가 수배를 내려 추격대와 현상금 사냥꾼이 쫓아옵니다{nl}"
+                                      + "· 돌아가려면 왕궁에서 망명해야 합니다",
+                               title: Facility.JoinPirates))
+            return;
+        // 한 번 더 묻는다(요청) — 모든 나라가 적이 되어 쉽게 되돌릴 수 없다.
+        if (!ConfirmDialog.Ask(owner, $"정말 괜찮겠습니까?{nl}해적이 되면 게임이 아주 어렵고 고통스러워질 수 있습니다.{nl}"
+                                      + $"어느 항구에도 마음대로 들어갈 수 없고, 바다에서도 도시에서도 쉴 새 없이 쫓기게 됩니다.{nl}"
+                                      + "그래도 감수할 준비가 되었습니까?",
+                               title: Facility.JoinPirates))
+            return;
+
+        int wanted = Engine.Town.Piracy.Join(_player, _game.Sponsors, _game.CityRows);
+        // 자택이 이 도시에 선다 — 망명처럼 도시 그림을 다시 열지 않아도 곧바로 들어가지게 판을 얹는다.
+        if (Standing(_cityId).FirstOrDefault(b => b.Code == CityExeTable.HomeCode) is { } home
+            && !_spots.Any(s => s.Building.Code == home.Code))
+            AddSpot(home, _pic);
+        GameDialog.Show(owner, $"{nationName}에 가담했습니다{nl}자택이 {_player.CityName}{GameUi.Josa(_player.CityName, "으로", "로")} 옮겨졌습니다{nl}"
+                               + $"후원자 {wanted}명이 수배를 내렸습니다");
         Menu.Refresh();
     }
 
