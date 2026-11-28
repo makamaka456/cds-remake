@@ -8,7 +8,8 @@
 꼭 지킬 것 (요약):
 - 사용자에게는 **한국어, 쉬운 말**로. 새로 정할 것이 생기면 추천안과 함께 묻는다.
 - 작업 · 푸시는 **`ccr-f8fe62d5-4aibnh` 브랜치에서만**. `main` 은 원본을 따라가는 브랜치(Sync fork) — 커밋하지 않는다. PR 은 만들지 않는다.
-- 릴리즈 태그는 **`android-vX.Y.Z`** (`android-` 필수).
+- 릴리즈 태그는 **`android-vX.Y.Z`** (`android-` 필수). **다음 판 번호는 `0.9.2`**(사용자 결정).
+- 서명 키 `CostaDelSol.Android/signing/costadelsol.keystore` 는 **바꾸거나 지우지 않는다** — 바뀌면 폰에서 덮어 깔기가 안 된다.
 - PC 판 공용 코드(`CdsHelper.*`)는 `#if ANDROID` 로만 고친다. 사용자가 뺀 기능은 다시 넣지 않는다.
 - 검수는 **가검수(시험기) + 진검수(PC 판과 대조)** 둘 다.
 - `.claude/skills/` 의 `port-original`, `run-game` 은 원본 제작자의 PC 판용 스킬이다 — 안드로이드 작업과 상관없다.

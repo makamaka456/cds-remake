@@ -34,7 +34,7 @@ on:
 
 env:
   # 다음에 낼 안드로이드판 번호 — 브랜치에서 구운 APK(아티팩트)도 이 번호로 낸다.
-  APP_VERSION: '0.9.12'
+  APP_VERSION: '0.9.2'
 
 jobs:
   build:
@@ -126,7 +126,8 @@ jobs:
           -t:InstallAndroidDependencies -f net10.0-android
           -p:AndroidSdkDirectory="$ANDROID_HOME" -p:AcceptAndroidSDKLicenses=True
 
-      # 서명은 디버그 키다(러너가 그때그때 만든다) — 새 버전을 깔려면 옛 앱을 지우고 깔아야 한다.
+      # 서명은 저장소에 둔 고정 키(CostaDelSol.Android/signing/costadelsol.keystore)다 — 0.9.2 부터 같은 키라
+      # 새 판을 옛 앱 위에 덮어 깔 수 있다. 이 키를 바꾸거나 지우면 다시 「지우고 설치」가 된다(사용자 결정: 공개 저장소에 그냥 둔다).
       - name: Publish APK
         run: >
           dotnet publish CostaDelSol.Android/CostaDelSol.Android.csproj
@@ -134,6 +135,11 @@ jobs:
           -p:AndroidSdkDirectory="$ANDROID_HOME"
           -p:ApplicationDisplayVersion=${{ steps.version.outputs.version }}
           -p:ApplicationVersion=${{ github.run_number }}
+          -p:AndroidKeyStore=true
+          -p:AndroidSigningKeyStore="$GITHUB_WORKSPACE/CostaDelSol.Android/signing/costadelsol.keystore"
+          -p:AndroidSigningKeyAlias=costadelsol
+          -p:AndroidSigningKeyPass=costadelsol-android
+          -p:AndroidSigningStorePass=costadelsol-android
 
       - name: Collect APK
         id: apk
@@ -143,6 +149,12 @@ jobs:
           dst="CostaDelSol-${{ steps.version.outputs.version }}.apk"
           cp "$src" "$dst"
           ls -l "$dst"
+          # 고정 키로 서명됐는지 — 지문이 다르면 옛 앱 위에 덮어 깔리지 않는다. 여기서 막는다.
+          signer=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)apksigner
+          certs=$("$signer" verify --print-certs "$dst")
+          echo "$certs" | grep -i "SHA-256"
+          echo "$certs" | grep -qi "57b19f8949c1ae8eeb8135360ccb849b97217734efbab2399b7a19466ca6a88b" \
+            || { echo "APK 가 고정 키(signing/costadelsol.keystore)로 서명되지 않았습니다"; exit 1; }
           # 지도 원본이 빠지면 앱이 켜져도 지도를 못 그린다 — 여기서 막는다.
           python3 - "$dst" <<'PY'
           import sys, zipfile
