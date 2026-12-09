@@ -94,7 +94,11 @@ public static class UserQuests
     /// 사용자에게 내놓았는지 — 아직 감춰 둔다(요청 2026-12-06). 거짓이면 모드 창에 「추가 퀘스트」 칸이 안 서고,
     /// 도시락 줄도 숨고, 지어 둔 퀘스트도 게임에서 안 돈다. 내놓을 때 참으로 바꾼다.
     /// </summary>
+#if ANDROID // 안드로이드판은 추가 퀘스트를 뺐다(사용자 결정) — 원본이 내놓아도 여기서는 감춘다
     public const bool Released = false;
+#else
+    public const bool Released = false;
+#endif
 
     /// <summary>모드 「추가 퀘스트」(내놓았을 때만).</summary>
     public static bool On => Released && Settings.GameSettings.ExtraQuests;

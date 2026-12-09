@@ -724,6 +724,9 @@ public sealed class LiveMapWindow : Window
     private static readonly string LocateGlyph = char.ConvertFromUtf32(0xE81D), EraseGlyph = char.ConvertFromUtf32(0xE75C);
 
     /// <summary>글 대신 아이콘을 얹은 단추 — 무엇인지는 마우스를 올리면 뜬다(요청).</summary>
+#if ANDROID // 안드로이드에는 Segoe MDL2 글꼴이 없어 네모로 보이고, 손가락에는 풍선 도움말도 없다 — 글 단추로 낸다(예전 「내 위치로」 단추 꼴)
+    private static Border IconButton(string glyph, string tip, Action run) => Button(tip, run, tip.Length > 5 ? 110 : 100);
+#else
     private static Border IconButton(string glyph, string tip, Action run)
     {
         var b = Button("", run, 40);
@@ -738,6 +741,7 @@ public sealed class LiveMapWindow : Window
         b.ToolTip = Lang.T(tip);
         return b;
     }
+#endif
 
     private static void SetText(Border button, string text)
     {

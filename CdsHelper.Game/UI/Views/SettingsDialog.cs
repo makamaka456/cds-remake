@@ -247,7 +247,9 @@ public sealed class SettingsDialog : GameWindow
         show.Checked += (_, _) => GameSettings.SeaQuickMenu = true;
         show.Unchecked += (_, _) => GameSettings.SeaQuickMenu = false;
         page.Children.Add(show);
+#if !ANDROID // 안드로이드판은 단축키가 없다
         page.Children.Add(Text(string.Format(Lang.T("단축키 {0} 로도 연다 — 단축키는 햄버거 「단축키」 창에서 바꾼다."), GameSettings.QuickKey.Replace("D1", "1")), 12, opacity: 0.75));
+#endif
 
         var list = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
         page.Children.Add(list);

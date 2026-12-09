@@ -95,16 +95,39 @@ public sealed partial class WorldMapWindow
             try { next?.Invoke(); }
             finally { if (!_asking && !_host.SeaBlocked) _host.Paused = false; }
         });
-        menu.Open(() => new GameMenu("", null,
-            ("함대정보", () => { next = () => FleetInfoDialog.Show(this, _game.Player, CoordLine(), _game.Items,
-                                                                 c => GameInfo.CargoLabel(_game, c),
-                                                                 (w, c) => GoodsInfoDialog.Show(w, _game, c.Kind, c.Shelf), _game);
-                                 menu.Close(); }),
-            ("실린 짐", () => { next = () => FleetInfoDialog.ShowCargo(this, _game.Player, c => GameInfo.CargoLabel(_game, c),
-                                                                     (w, c) => GoodsInfoDialog.Show(w, _game, c.Kind, c.Shelf), _game);
-                                menu.Close(); }),
-            ("취소", menu.Close)));
+        // 줄은 설정 창 「빠른 메뉴」 탭에서 고른 것을 그 차례로 세운다(원본 v1.2.66). 고르면 메뉴를 닫은 뒤에 연다.
+        var rows = new List<(string, Action?)>();
+        foreach (string name in GameSettings.QuickMenuItems)
+            if (QuickAction(name) is { } open)
+                rows.Add((name, () => { next = open; menu.Close(); }));
+        rows.Add(("취소", menu.Close));
+        menu.Open(() => new GameMenu("", null, [.. rows]));
     }
+
+    /// <summary>
+    /// 빠른 메뉴 한 줄이 여는 판(PC 판 QuickAction 그대로). 모르는 이름이거나 지금 못 여는 것(모드로 켜는 발견물 지도)이면 null.
+    /// 「세계지도」는 안드로이드판에 없다 — 고를 거리(GameSettings.QuickMenuChoices)에서도 뺐다.
+    /// </summary>
+    private Action? QuickAction(string name) => name switch
+    {
+        "함대정보" => () => FleetInfoDialog.Show(this, _game.Player, CoordLine(), _game.Items,
+                                              c => GameInfo.CargoLabel(_game, c),
+                                              (w, c) => GoodsInfoDialog.Show(w, _game, c.Kind, c.Shelf), _game),
+        "실린 짐" => () => FleetInfoDialog.ShowCargo(this, _game.Player, c => GameInfo.CargoLabel(_game, c),
+                                                  (w, c) => GoodsInfoDialog.Show(w, _game, c.Kind, c.Shelf), _game),
+        "인물정보" => () => PersonInfoMenu.ShowByKey(this, _game),
+        "소지품정보" => () => BelongingsDialog.Show(this, _game.Player, _game.Items, _game.ItemText, _game.ItemPictures,
+                                                  GameInfo.DiscoveryNames(_game), _game),
+        "힌트정보" => () => ShowHints(this),
+        "계약정보" => ShowContract,
+        "후원자정보" => () => ShowPatrons(this),
+        "항해지도" => () => SeaChartDialog.ShowWorld(this, _host, _game.Player.Explored),
+        "주변지도" => () => SeaChartDialog.ShowAround(this, _host, _game.Discoveries, _game.Player,
+                                                    _game.CityVisible, SurveyLevel()),
+        "항해일지" => ShowLogbook,
+        "발견물 지도" => GameSettings.ShowDiscoveryMapMenu ? ShowDiscoveryMap : null,
+        _ => null,
+    };
 
     /// <summary>지금 비 · 눈(그림은 덧그림 판이 그린다).</summary>
     public SeaWeather.Kind Weather { get; private set; } = SeaWeather.Kind.None;
@@ -796,6 +819,9 @@ public sealed partial class WorldMapWindow
         Faces = _game.Faces,
         // 「여급」 탭에서 얼굴 그림을 새로 넣으면 초상화 벌을 다시 읽는다(원본 v1.2.51).
         ReloadFaces = () => { _game.ReloadFaces(); return _game.Faces; },
+        // 「여급」 탭에서 여급마다 전신 그림(손님 그림)을 씌운다(원본 v1.2.66 · 버그 리포트 #86).
+        Guests = _game.Guests,
+        CultureOf = _game.CultureOf,
     });
 
     /// <summary>

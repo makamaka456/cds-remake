@@ -1284,8 +1284,13 @@ public static class GameSettings
 
     /// <summary>빠른 메뉴에 넣을 수 있는 줄 — 항해 중 커맨드 「정보」 · 「지도를 본다」와 보조 창에서 골랐다. 이름이 곧 열쇠다.</summary>
     public static readonly string[] QuickMenuChoices =
+#if ANDROID // 안드로이드판은 세계지도 창(실시간 지도)을 뺐다 — 고를 거리에서도 뺀다
+        ["함대정보", "실린 짐", "인물정보", "소지품정보", "힌트정보", "계약정보", "후원자정보",
+         "항해지도", "주변지도", "항해일지", "발견물 지도"];
+#else
         ["함대정보", "실린 짐", "인물정보", "소지품정보", "힌트정보", "계약정보", "후원자정보",
          "항해지도", "주변지도", "항해일지", "세계지도", "발견물 지도"];
+#endif
 
     /// <summary>빠른 메뉴 기본 줄.</summary>
     public static readonly string[] DefaultQuickMenu = ["함대정보", "실린 짐"];
