@@ -30,7 +30,7 @@ namespace CdsHelper.Game.UI.Views;
 /// <param name="leave">술집을 나가라는 부탁 — 설득을 한 번 하고 나면 원본이 그렇게 한다.</param>
 internal sealed class TavernMenu(Window view, Engine.Game game, int cityId, string culture,
                                  int cultureNo, Action<bool>? hideMenu = null,
-                                 Action? leave = null)
+                                 Action? leave = null, Func<PatronMenu?>? contractPatrons = null)
 {
     /// <summary>술집의 건물 코드. 화자표에서 주인을 찾을 때 쓴다.</summary>
     private const int BuildingCode = 4;
@@ -733,7 +733,9 @@ internal sealed class TavernMenu(Window view, Engine.Game game, int cityId, stri
         {
             int home = HomeCulture(p.Index);
             keys.Add(new(p.Index, p.Female,
-                         home >= 0 && home < CityCultureEdits.Names.Length ? CityCultureEdits.Names[home] : _culture));
+                         home >= 0 && home < CityCultureEdits.Names.Length ? CityCultureEdits.Names[home] : _culture,
+                         // 더한 인물이 제 전신 그림을 들고 있으면 그것으로 선다(황형의 조선 구군복, 요청).
+                         AddedPersons.Find(p.Index)?.Body ?? -1));
         }
 
         var art = new List<BuildingPhotoWindow.GuestArt>(TavernGuests.MaxOnScreen);
@@ -743,7 +745,8 @@ internal sealed class TavernMenu(Window view, Engine.Game game, int cityId, stri
         Shuffle(maids, _game.Random);
 
         foreach (var seat in book.Seat(_culture, keys, [.. maids.Select(m => TavernGuests.MaidSeed(_cityId, m.Id))],
-                                       scale: _game.CityRows?.ScaleOf(_cityId) ?? -1))
+                                       scale: _game.CityRows?.ScaleOf(_cityId) ?? -1,
+                                       maidBodies: [.. maids.Select(m => BarmaidTable.BodyOf(m))]))
         {
             var bgra = book.TryGetBgra(seat.Art);
             if (bgra == null) continue;
@@ -918,15 +921,18 @@ internal sealed class TavernMenu(Window view, Engine.Game game, int cityId, stri
                 own && !gave && GiftSlots(out _, out _),
                 own && _player.LikingOf(her.Id) >= Barmaids.ProposeNeeded
                     && _player.Spouse.Length == 0 && !_player.WasRefusedBy(her.Id),
+                // 모드 「여급 보고 대행」 — 친해진 여급이 계약 도시로 가는 항해사 편에 보고를 보내 준다(요청).
+                // 모드를 켰으면 늘 서고, 친밀도 · 보고할 발견물이 모자라면 흐리게 낸다(ProxyReady).
+                Local.Settings.GameSettings.BarmaidProxyReport && _contractPatrons != null,
             ];
-            string[] names = ["이야기한다", "설득한다", "선물을 보낸다", "프로포즈 한다"];
-            var rows = new List<string>();
+            string[] names = ["이야기한다", "설득한다", "선물을 보낸다", "프로포즈 한다", "보고를 부탁한다"];
+            var rows = new List<(string Text, bool On)>();
             var map = new List<int>();
             for (int i = 0; i < names.Length; i++)
-                if (on[i]) { rows.Add(names[i]); map.Add(i); }
-            rows.Add("떠난다");
+                if (on[i]) { rows.Add((names[i], i != 4 || ProxyReady(her))); map.Add(i); }
+            rows.Add(("떠난다", true));
 
-            int pick = TalkDialog.Ask(_view, face, "", Heard(her, words), [.. rows]);
+            int pick = TalkDialog.Ask(_view, face, "", Heard(her, words), rows);
             int row = pick >= 0 && pick < map.Count ? map[pick] : -1;
             if (row == 0) { Chat(her, destined); talked = true; }
             else if (row == 1)
@@ -942,6 +948,10 @@ internal sealed class TavernMenu(Window view, Engine.Game game, int cityId, stri
                 Propose(her, face);
                 _leave?.Invoke();
                 return;
+            }
+            else if (row == 4)
+            {
+                if (AskProxy(her, face)) { _leave?.Invoke(); return; }
             }
             else
             {
@@ -961,6 +971,42 @@ internal sealed class TavernMenu(Window view, Engine.Game game, int cityId, stri
     }
 
     /// <summary>
+    /// 「보고를 부탁한다」 줄을 고를 수 있는지 — 친밀도가 <see cref="Barmaids.ProxyNeeded"/> 이상이고, 계약이 있고, 보고할 발견물이 있을 때다.
+    /// 아니면 줄을 흐리게 내 조건이 갖춰지면 쓸 수 있다는 것을 내비친다(요청). 서적 · 후원자가 이 도시 같은 사정은 고른 뒤 여급이 말한다.
+    /// </summary>
+    private bool ProxyReady(in BarmaidTable.Barmaid her)
+    {
+        if (_player.LikingOf(her.Id) < Barmaids.ProxyNeeded || _player.Contract == null) return false;
+        return _contractPatrons?.Invoke() is { } patrons && patrons.HasReportTargets(patrons.ContractSeat());
+    }
+
+    private readonly Func<PatronMenu?>? _contractPatrons = contractPatrons;
+
+    /// <summary>
+    /// 모드 「여급 보고 대행」 — 계약한 후원자의 도시로 가는 항해사에게 보고와 증거품을 맡긴다(요청, 원본에 없다).
+    /// 셈은 그 자리에서 직접 보고한 것과 같다(<see cref="PatronMenu.ProxyReport"/>). 증거품은 돌려받지 못한다.
+    /// </summary>
+    /// <returns>보고를 맡겼으면 true — 대화를 접는다.</returns>
+    private bool AskProxy(BarmaidTable.Barmaid her, uint[]? face)
+    {
+        if (_contractPatrons?.Invoke() is not { } patrons || _player.Contract is not { } contract) return false;
+        var patron = patrons.ContractSeat();
+        if (patrons.ProxyBlock(patron, _cityId) is { } why)
+        {
+            TalkDialog.Say(_view, face, "", Heard(her, why));
+            return false;
+        }
+        string city = contract.City;
+        if (!ConfirmDialog.Ask(_view, Heard(her,
+                $"{city}{GameUi.Josa(city, "으로", "로")} 가는 항해사에게 보고를 부탁해 드릴게요. "
+                + "증거품도 함께 보내야 하니 다시 돌려받을 수는 없어요. 괜찮으세요?"), face: face))
+            return false;
+        patrons.ProxyReport(patron!);
+        TalkDialog.Say(_view, face, "", Heard(her, $"{_player.CallName}님의 일이라면 언제든지 도와드릴게요!"));
+        return true;
+    }
+
+    /// <summary>
     /// 여급이 하는 말 — 제독 <b>본인</b>이 그 여급 말을 하는 수준(<see cref="OwnTongueWith"/>)으로 뭉갠다. 3 이면 그대로다.
     /// </summary>
     /// <remarks>
@@ -976,6 +1022,8 @@ internal sealed class TavernMenu(Window view, Engine.Game game, int cityId, stri
     /// </summary>
     private int OwnTongueWith(in BarmaidTable.Barmaid her)
     {
+        // 모드 「여급 통역」 — 부관 · 통역이 옮겨 주면 그 수준까지 본다(요청).
+        if (Local.Settings.GameSettings.BarmaidInterpreter) return TongueWith(her);
         var theirs = new int[Skill.Languages.Length];
         for (int i = 0; i < theirs.Length; i++)
             theirs[i] = (her.Tongues & (1 << i)) != 0 ? FluentTongue : 0;
@@ -1267,18 +1315,19 @@ internal sealed class TavernMenu(Window view, Engine.Game game, int cityId, stri
     /// </summary>
     private int CityListeners(out int mine, out string relayer)
     {
-        int nationId = _game.CityRows?.NationOf(_cityId) ?? -1;
-        int language = _game.Nations?.Find(nationId)?.Language ?? -1;
-        mine = language is >= 0 and < 14 ? _player.SpeaksOf(Skill.Languages[language]) : FluentTongue;
+        // 다스리는 나라의 말과 처음 나라의 말 — 어느 쪽으로든 통하면 된다(남의 땅이 되어도 고장 사람은 제 말을 쓴다).
+        var langs = _game.CityLanguages(_cityId);
+        mine = langs.Count > 0 ? langs.Max(l => _player.SpeaksOf(Skill.Languages[l])) : FluentTongue;
         int best = mine;
         relayer = "";
-        if (language is >= 0 and < 14)
-            foreach (int slot in Engine.Town.KeeperTongue.RelaySlots)
-                if (RowOf(_player.MateAt(slot)) is { } mate && mate.Languages[language] > best)
-                {
-                    best = mate.Languages[language];
-                    relayer = _player.MateAt(slot);
-                }
+        foreach (int slot in Engine.Town.KeeperTongue.RelaySlots)
+            if (_game.MateRow(slot) is { } mate)   // 인물 번호로
+            {
+                int level = langs.Count == 0 ? 0 : langs.Max(l => l < mate.Languages.Length ? mate.Languages[l] : 0);
+                if (level <= best) continue;
+                best = level;
+                relayer = _player.MateAt(slot);
+            }
         return best;
     }
 
@@ -1629,7 +1678,7 @@ internal sealed class TavernMenu(Window view, Engine.Game game, int cityId, stri
         }
 
         // 대신 나간 사람이 다친다.
-        if (mate is { } hurt) _player.HurtMate(hurt.Name, lost);
+        if (mate is { } hurt) _player.HurtMate(hurt, lost);
         else _player.Hurt(lost);
     }
 
@@ -1911,7 +1960,7 @@ internal sealed class TavernMenu(Window view, Engine.Game game, int cityId, stri
         if (by <= 0) return;
 
         if (mine) player.AdjustAbility(Ability.Might, by);
-        if (theirs && mate is { } who) player.GrowMate(who.Name, by);
+        if (theirs && mate is { } who) player.GrowMate(who, by);
 
         // 0x00560258 · 0x00560280 · 0x005602A8 — 제독만 · 부관만 · 둘 다.
         string me = player.CallName;
@@ -2138,7 +2187,7 @@ internal sealed class TavernMenu(Window view, Engine.Game game, int cityId, stri
             _player.RememberMate(Tavern.MateInfoOf(who));
             _player.Note(Player.TraceHire, who.Index);    // 0x0045345E — 행적에 고용을 적는다
             PlayStats.Hired(who.Index, who.Name);
-            PlaceMate(who.Name);
+            PlaceMate(who.Name, who.Index);
             // 부하가 되면 술집 자리에서 빠진다(Sitting) — 사진 앞 줄에서는 그 칸만 지운다(0x004A4D3B 가
             // 나감 깃발을 세우면 0x004A5100 이 0x004A1C60 을 부른다).
             _keepLine = true;
@@ -2151,12 +2200,14 @@ internal sealed class TavernMenu(Window view, Engine.Game game, int cityId, stri
     /// 새 부하의 일을 정한다(<c>0x00453764</c>). 찬 자리를 고르면 바꿀지 묻고, 밀려난 사람의
     /// 일을 다시 정한다 — 빈 자리가 하나는 있으니 사슬은 거기서 끝난다.
     /// </summary>
-    private void PlaceMate(string name)
+    private void PlaceMate(string name, int person)
     {
         string? next = name;
+        int nextId = person;
         while (next != null)
         {
             string placing = next;
+            int placingId = nextId;
             NoticeDialog.Show(_view, $"{placing}의 일을 정해 주십시오");
 
             var row = RowOf(placing);
@@ -2183,8 +2234,10 @@ internal sealed class TavernMenu(Window view, Engine.Game game, int cityId, stri
                         $"현재의 {role}{Topic(role)} {old}입니다. {placing}에 변경하시겠습니까?"))
                     continue;
             }
-            _player.SetMate(slot, placing);
+            int oldId = _player.MateIdAt(slot);
+            _player.SetMate(slot, placing, placingId);
             next = old.Length > 0 ? old : null;
+            nextId = oldId;
         }
     }
 
@@ -2271,12 +2324,12 @@ internal sealed class TavernMenu(Window view, Engine.Game game, int cityId, stri
     {
         // 별자리·혈액형도 밑표에서 온다 — 인물에게는 생일 칸이 없다(볼트 87 §10).
         if (_game.PersonTemplates?.Find(who.Index) is not { } t)
-            return new(who.Name, who.Body, who.Mind, who.Might, who.Charm, who.Age, "", "", "", "");
+            return new(who.Name, who.Body, who.Mind, who.Might, who.Charm, who.Age, "", "", "", "", who.Index);
 
         string job = t.JobName.Length > 0 ? t.JobName : Job.Of(t.Job).Name;
         string nation = _game.Nations?.Find(t.Nation) is { } nat ? nat.Name : "";
         return new(who.Name, who.Body, who.Mind, who.Might, who.Charm, who.Age,
-                   job, t.Zodiac, t.BloodName, nation);
+                   job, t.Zodiac, t.BloodName, nation, who.Index);
     }
 
     /// <summary>이름 뒤에 붙는 목적격 조사. 받침이 있으면 "을", 없으면 "를".</summary>

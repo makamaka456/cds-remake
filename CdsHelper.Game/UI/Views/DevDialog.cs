@@ -99,6 +99,12 @@ public sealed partial class DevDialog : GameWindow
         /// <summary>초상화 벌을 다시 읽어 낸다 — 「여급」 탭에서 그림을 새로 넣은 뒤 부른다.</summary>
         public Func<Portraits?>? ReloadFaces { get; init; }
 
+        /// <summary>술집 손님 그림 — 「여급」 탭이 여급의 전신 그림을 보이고 바꾼다. 없으면 전신 줄이 안 선다.</summary>
+        public TavernGuests? Guests { get; init; }
+
+        /// <summary>도시 번호 → 문화권 이름 — 여급의 원래 전신 그림(그 마을 문화권 여자 가운데 한 장)을 고를 때 쓴다.</summary>
+        public Func<int, string?>? CultureOf { get; init; }
+
         /// <summary>아이템 표 — 「특수템추가」 탭이 이름을 읽는다. 못 읽었으면 원본 이름을 그대로 쓴다.</summary>
         public ItemTable? Items { get; init; }
 
@@ -129,10 +135,14 @@ public sealed partial class DevDialog : GameWindow
         var tests = new StackPanel { Margin = new Thickness(12, 10, 12, 4) };
         // 게임 값을 고치는 줄은 개발 기록(HardcoreRules.Mark → Player.DevMarks)에 남는다 — 세이브 봉인에 함께 묶인다.
         // 보기만 하는 것(색 · 좌표 겹쳐 보기 · 창 열기)은 안 남긴다(요청).
-        rows.Children.Add(Row("소지금", _gold, GoldStep, v => { _player.SetGold(v); Engine.HardcoreRules.Mark("dev:gold", _player); }));
-        rows.Children.Add(Row("명성", _fame, FameStep, v => { _player.Fame = v; Engine.HardcoreRules.Mark("dev:fame", _player); }));
-        rows.Children.Add(YearRow(options.YearChanged));
-        rows.Children.Add(ShipRow());
+        // 소지금 · 명성 · 연도 · 배는 「에디터」 탭 맨 위에 둔다(요청) — 주인공 값을 고치는 줄이라 그쪽이 맞다.
+        UIElement[] playerRows =
+        [
+            Row("소지금", _gold, GoldStep, v => { _player.SetGold(v); Engine.HardcoreRules.Mark("dev:gold", _player); }),
+            Row("명성", _fame, FameStep, v => { _player.Fame = v; Engine.HardcoreRules.Mark("dev:fame", _player); }),
+            YearRow(options.YearChanged),
+            ShipRow(),
+        ];
         rows.Children.Add(EffectRow());
         rows.Children.Add(SpouseRow(options.Barmaids, options.Faces, options.CityName));
 
@@ -228,7 +238,7 @@ public sealed partial class DevDialog : GameWindow
                 VerticalAlignment = VerticalAlignment.Center,
             });
             line.Children.Add(GameUi.PushButton(label + "…", () => { Close(); go(); }, 180));
-            rows.Children.Add(line);
+            tests.Children.Add(line);   // 「테스트」 탭으로 옮겼다(요청)
         }
 
         // 퀘스트 — 개인 이야기의 진행값과 지금 파트의 발동 조건을 풀어 본다.
@@ -418,9 +428,9 @@ public sealed partial class DevDialog : GameWindow
         var toolColors = ColorsPage(editor: true);
         var pages = new List<(string, FrameworkElement)> { ("일반", rows), ("테스트", tests) };
         // 「에디터」 탭 — 지금 게임 주인공의 능력치 · 기능 · 언어(버그 리포트 #35).
-        pages.Add(("에디터", PlayerEditorPage()));
-        // 「특수템추가」 탭 — 잠수폭탄 · 속사포 · 작렬탄 · 특수 선수상을 주인공 소지품에 바로 넣는다(버그 리포트 #37).
-        pages.Add(("특수템추가", SpecialItemsPage(options.Items, options.GameLoaded())));
+        // 「특수템추가」(잠수폭탄 · 속사포 · 작렬탄 · 특수 선수상을 소지품에 바로 넣는다, 버그 리포트 #37)는 그 안의 탭이다(요청).
+        pages.Add(("에디터", SubTabs(("주인공", PlayerEditorPage(playerRows)),
+                                    ("특수템추가", SpecialItemsPage(options.Items, options.GameLoaded())))));
         if (options.Discoveries is { } table)
         {
             pages.Add(("발견물", FindsPage(table, options.EventDone)));
@@ -432,12 +442,13 @@ public sealed partial class DevDialog : GameWindow
         if (options.HistoryEvents?.Invoke() is { Count: > 0 } events)
             pages.Add(("역사이벤트", HistoryPage(events)));
         if (options.Barmaids is { } maids)
-            pages.Add(("여급", BarmaidPage(maids, options.CityName ?? (c => $"도시 {c}"), options.Faces, options.ReloadFaces)));
+            pages.Add(("여급", BarmaidPage(maids, options.CityName ?? (c => $"도시 {c}"), options.Faces, options.ReloadFaces,
+                                                  options.Guests, options.CultureOf)));
         pages.Add(("선박", ShipsPage()));
         pages.Add(("대항2", dh2));
         pages.Add(("애드온", addOns));
-        pages.Add(("색", colors));
-        pages.Add(("편집기 색", toolColors));
+        // 「편집기 색」은 「색」 안의 탭이다(요청).
+        pages.Add(("색", SubTabs(("게임 화면", colors), ("편집기", toolColors))));
         stack.Children.Add(Tabs(options.StartTab, [.. pages]));
         foreach (var (_, page) in pages) stack.Children.Add(page);
         stack.Children.Add(buttons);
@@ -620,6 +631,15 @@ public sealed partial class DevDialog : GameWindow
 
         pick.SelectedIndex = 0;
         return page;
+    }
+
+    /// <summary>탭 안의 탭 — 머리 줄과 판들을 한 덩이로 묶는다(<see cref="Tabs"/> 와 같은 모양).</summary>
+    private static FrameworkElement SubTabs(params (string Text, FrameworkElement Page)[] pages)
+    {
+        var box = new StackPanel();
+        box.Children.Add(Tabs(null, pages));
+        foreach (var (_, page) in pages) box.Children.Add(page);
+        return box;
     }
 
     /// <summary>탭 머리 — 누른 쪽 판만 보이고 머리는 밝게 선다(<see cref="ModDialog"/> 와 같은 모양).</summary>
@@ -882,15 +902,32 @@ public sealed partial class DevDialog : GameWindow
             Count();
         }
 
-        find.TextChanged += (_, _) =>
+        // 「못 찾은 것만」 — 체크 안 된 줄(못 찾았거나 보고 전)만 남긴다(요청). 거르는 것은 찾기 칸을 고치거나
+        // 이 상자를 누를 때뿐이다 — 줄을 체크하자마자 사라지면 무엇을 눌렀는지 놓친다.
+        var yetOnly = new CheckBox
+        {
+            Content = "못 찾은 것만",
+            Foreground = GameUi.Text,
+            FontSize = 14,
+            Margin = new Thickness(12, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
+        };
+
+        void Filter()
         {
             string want = find.Text.Trim();
+            bool yet = yetOnly.IsChecked == true;
             foreach (var (box, row) in boxes)
-                box.Visibility = want.Length == 0 || row.Name.Contains(want, StringComparison.OrdinalIgnoreCase)
-                                 || row.CategoryName.Contains(want) || row.Id.ToString() == want
+                box.Visibility = (want.Length == 0 || row.Name.Contains(want, StringComparison.OrdinalIgnoreCase)
+                                  || row.CategoryName.Contains(want) || row.Id.ToString() == want)
+                                 && (!yet || box.IsChecked != true)
                     ? Visibility.Visible : Visibility.Collapsed;
             Count();
-        };
+        }
+
+        find.TextChanged += (_, _) => Filter();
+        yetOnly.Click += (_, _) => Filter();
 
         // 누르면 보이는 줄이 다 체크였으면 다 풀고, 아니면 다 체크한다. 칸의 모양은 Count 가 다시 맞춘다.
         header.Click += (_, _) =>
@@ -906,6 +943,7 @@ public sealed partial class DevDialog : GameWindow
             VerticalAlignment = VerticalAlignment.Center,
         });
         top.Children.Add(find);
+        top.Children.Add(yetOnly);
         top.Children.Add(count);
         // 사람이 지어 넣는 발견물(UserDiscoveryDialog)은 제목 줄 도시락 「추가 발견물」로 옮겼다(요청).
         page.Children.Add(top);
@@ -1129,7 +1167,8 @@ public sealed partial class DevDialog : GameWindow
     /// (<see cref="Engine.Town.Barmaids.Suits"/>). 언어(<c>+0x20</c> 비트)는 그녀가 하는 말이다 — 제독 혼자 그 말이 3 이상이어야 설득 · 선물 · 프로포즈 줄이 서고(<c>0x00466850</c>), 아내가 되면 자식에게 가르친다.
     /// </remarks>
     private FrameworkElement BarmaidPage(BarmaidTable table, Func<int, string> cityName, Portraits? faces,
-                                         Func<Portraits?>? reloadFaces)
+                                         Func<Portraits?>? reloadFaces, TavernGuests? guests = null,
+                                         Func<int, string?>? cultureOf = null)
     {
         var page = new StackPanel { Margin = new Thickness(12, 10, 12, 4), Width = 760 };
         var find = Field();
@@ -1137,20 +1176,25 @@ public sealed partial class DevDialog : GameWindow
         find.TextAlignment = TextAlignment.Left;
         var count = new TextBlock { Foreground = GameUi.Text, FontSize = 14, VerticalAlignment = VerticalAlignment.Center };
         var list = new StackPanel();
-        var lines = new List<(FrameworkElement Line, string Text)>();
+        // 줄은 글만 먼저 지어 두고 그림 · 단추가 든 줄은 보일 때 짓는다 — 127줄을 한꺼번에 그려 탭이 늦게 열렸다(요청).
+        var lines = new List<(Func<FrameworkElement> Make, string Text, string Culture)>();
+        var built = new Dictionary<int, FrameworkElement>();
+        // 문화권 고르기(요청) — 「전부」 다음에 여급이 있는 문화권들.
+        var cultures = new ComboBox { Width = 130, Margin = new Thickness(8, 0, 0, 0), VerticalContentAlignment = VerticalAlignment.Center };
 
         int year = _player.Date.Year, mine = Engine.Town.Barmaids.FortuneOf(_player);
         foreach (var her in table.Barmaids)
         {
             int age = her.AgeIn(year);
-            string state = her.Works(year) ? "서 있음" : age < BarmaidTable.WorkFrom ? "아직" : "물러남";
+            string state = her.Works(year) ? "등장" : age < BarmaidTable.WorkFrom ? "아직" : "물러남";
             string tongues = string.Join(" · ", Skill.Languages.Where((_, i) => (her.Tongues & (1 << i)) != 0));
             string zodiac = her.Zodiac >= 0 && her.Zodiac < Player.Zodiacs.Length ? Player.Zodiacs[her.Zodiac] : $"{her.Zodiac}";
             bool wife = _player.SpouseId == her.Id, destined = BarmaidTable.Destined(mine, her.Fortune);
             bool suits = Engine.Town.Barmaids.Suits(_player, her);
             int liking = _player.LikingOf(her.Id);
 
-            string head = $"#{her.Id,3}  {her.Name}  ·  {cityName(her.City)}  ·  {her.Year}~{her.LastYear}년"
+            string culture = cultureOf?.Invoke(her.City) is { Length: > 0 } cu ? $"({cu})" : "";
+            string head = $"#{her.Id,3}  {her.Name}  ·  {cityName(her.City)}{culture}  ·  {her.Year}~{her.LastYear}년"
                         + $"  ·  지금 {age}살 [{state}]"
                         + (wife ? "  ♥ 아내" : destined ? "  ★ 운명의 반려자" : "");
             string body = $"언어 {(tongues.Length > 0 ? tongues : "없음")}  ·  취향 {her.PersonalityName}{(suits ? "(내 성미와 맞음)" : "")}"
@@ -1158,7 +1202,14 @@ public sealed partial class DevDialog : GameWindow
                         + (liking > 0 ? $"  ·  친밀도 {liking}" : "");
             string taste = Engine.Town.StrangerTalk.OwnTasteOf(her.Personality) is { } t ? $"「{t}」" : "";
 
-            bool dim = state != "서 있음";
+            bool dim = state != "등장";
+            var maid = her;
+            string cultureName = cultureOf?.Invoke(her.City) ?? "";
+            lines.Add((() => MakeRow(maid, head, body, taste, dim), $"{head} {body} {taste}", cultureName));
+        }
+
+        FrameworkElement MakeRow(BarmaidTable.Barmaid her, string head, string body, string taste, bool dim)
+        {
             var line = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             line.Children.Add(new TextBlock
             {
@@ -1195,24 +1246,70 @@ public sealed partial class DevDialog : GameWindow
             DockPanel.SetDock(image, Dock.Left);
             row.Children.Add(image);
             line.Children.Add(FaceEditor(her.Id, her.Face, ShowFace));
+            if (guests != null)
+            {
+                // 줄 오른쪽에 전신 그림 — 술집에 서는 모습이고, 아내가 되면 자택에도 이 모습으로 선다(요청 — 버그 리포트 #86).
+                var full = new Image { Margin = new Thickness(8, 0, 0, 0), Opacity = dim ? 0.6 : 1, VerticalAlignment = VerticalAlignment.Top };
+                RenderOptions.SetBitmapScalingMode(full, BitmapScalingMode.NearestNeighbor);
+                DockPanel.SetDock(full, Dock.Right);
+                row.Children.Add(full);
+                // 더한 여급(선금 따위)은 제 그림이 기본이다.
+                var own = (her.Body >= 0 ? TavernGuests.Custom(her.Body, true) : null)
+                          ?? guests.MaidArt(cultureOf?.Invoke(her.City), TavernGuests.MaidSeed(her.City, her.Id));
+                line.Children.Add(BodyEditor(her.Id, own, full));
+            }
             row.Children.Add(line);
-            lines.Add((row, $"{head} {body} {taste}"));
-            list.Children.Add(row);
+            return row;
         }
+
+        // 걸러진 줄 번호 — 보이는 만큼만(PageRows 씩) 지어 붙이고, 스크롤이 끝에 닿으면 다음 몫을 붙인다.
+        const int PageRows = 20;
+        var matches = new List<int>();
+        int placed = 0;
+        var scroll = new ScrollViewer
+        {
+            Height = 420,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Padding = new Thickness(8, 4, 8, 4),
+            Content = list,
+        };
+        void PlaceMore()
+        {
+            for (int n = 0; n < PageRows && placed < matches.Count; n++, placed++)
+            {
+                int at = matches[placed];
+                if (!built.TryGetValue(at, out var row)) built[at] = row = lines[at].Make();
+                list.Children.Add(row);
+            }
+        }
+        scroll.ScrollChanged += (_, _) =>
+        {
+            if (placed < matches.Count && scroll.VerticalOffset >= scroll.ScrollableHeight - 60) PlaceMore();
+        };
 
         void Filter()
         {
             string want = find.Text.Trim();
-            int shown = 0;
-            foreach (var (line, text) in lines)
+            string only = cultures.SelectedIndex > 0 ? cultures.SelectedItem as string ?? "" : "";
+            matches.Clear();
+            for (int i = 0; i < lines.Count; i++)
             {
-                bool on = want.Length == 0 || text.Contains(want, StringComparison.OrdinalIgnoreCase);
-                line.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
-                if (on) shown++;
+                var (_, text, culture) = lines[i];
+                if (only.Length > 0 && culture != only) continue;
+                if (want.Length > 0 && !text.Contains(want, StringComparison.OrdinalIgnoreCase)) continue;
+                matches.Add(i);
             }
-            count.Text = $"  {shown} / {lines.Count}  ({year}년에 서 있는 여급 {table.Barmaids.Count(b => b.Works(year))}명)";
+            list.Children.Clear();
+            placed = 0;
+            PlaceMore();
+            scroll.ScrollToTop();
+            count.Text = $"  {matches.Count} / {lines.Count}  ({year}년에 등장하는 여급 {table.Barmaids.Count(b => b.Works(year))}명)";
         }
         find.TextChanged += (_, _) => Filter();
+        cultures.Items.Add("문화권 전부");
+        foreach (string c in lines.Select(l => l.Culture).Where(c => c.Length > 0).Distinct().Order()) cultures.Items.Add(c);
+        cultures.SelectedIndex = 0;
+        cultures.SelectionChanged += (_, _) => Filter();
 
         var top = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
         top.Children.Add(new TextBlock
@@ -1221,29 +1318,90 @@ public sealed partial class DevDialog : GameWindow
             VerticalAlignment = VerticalAlignment.Center,
         });
         top.Children.Add(find);
+        if (cultures.Items.Count > 2) top.Children.Add(cultures);
         top.Children.Add(count);
         page.Children.Add(top);
         page.Children.Add(new Border
         {
             BorderBrush = GameUi.Edge,
             BorderThickness = new Thickness(1),
-            Child = new ScrollViewer
-            {
-                Height = 420,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                Padding = new Thickness(8, 4, 8, 4),
-                Content = list,
-            },
+            Child = scroll,
         });
         page.Children.Add(new TextBlock
         {
-            Text = "서는 해는 15~40살인 해입니다(마흔이 되는 해까지). 언어는 그녀가 하는 말입니다(제독이 그 말을 3 이상 해야 설득 · 선물 · 프로포즈가 서고, 아내가 되면 자식에게 가르칩니다). 취향은 「이야기한다」에서 말하는 이상형(성격)입니다. "
-                   + "이름 · 도시 · 언어 · 취향 · 해로 찾을 수 있습니다(「서 있음」으로 지금 서 있는 여급만).",
+            Text = "등장하는 해는 15~40살인 해입니다(마흔이 되는 해까지). 언어는 그녀가 하는 말입니다(제독이 그 말을 3 이상 해야 설득 · 선물 · 프로포즈가 서고, 아내가 되면 자식에게 가르칩니다). 취향은 「이야기한다」에서 말하는 이상형(성격)입니다. "
+                   + "이름 · 도시 · 문화권 · 언어 · 취향 · 해로 찾을 수 있습니다(「등장」으로 지금 술집에 나와 있는 여급만).",
             Foreground = GameUi.Text, Opacity = 0.75, FontSize = 12, Margin = new Thickness(0, 6, 0, 0),
             TextWrapping = TextWrapping.Wrap,
         });
         Filter();
         return page;
+
+        // 전신 그림 바꾸기(요청 — 버그 리포트 #86) — 술집 손님 그림 가운데 여자 그림을 문화권 가리지 않고 고른다.
+        // ◀ ▶ 로 넘기거나 번호를 넣는다. 「원래 전신」은 씌운 것만 걷어 그 마을 문화권 그림으로 돌아간다.
+        FrameworkElement BodyEditor(int id, TavernGuests.Guest? own, Image full)
+        {
+            var women = guests!.Women;
+            var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(4, 4, 0, 0) };
+            var number = Field();
+            number.Width = 70;
+            FrameworkElement? back = null;
+            void Show()
+            {
+                var art = guests.At(BarmaidEdits.BodyOf(id)) ?? own;
+                number.Text = art is { } a ? $"{a.Index}" : "";
+                full.Source = null;
+                if (art is { } g && guests.TryGetBgra(g) is { } px)
+                {
+                    var bmp = System.Windows.Media.Imaging.BitmapSource.Create(g.Width, g.Height, 96, 96, PixelFormats.Bgra32, null, px, g.Width * 4);
+                    bmp.Freeze();
+                    full.Source = bmp;
+                    full.Width = g.Width;
+                    full.Height = g.Height;
+                }
+                if (back != null) back.Visibility = BarmaidEdits.BodyOf(id) >= 0 ? Visibility.Visible : Visibility.Collapsed;
+            }
+            void Put(int value)
+            {
+                BarmaidEdits.SetBody(id, value);
+                Show();
+            }
+            void Step(int by)
+            {
+                if (women.Count == 0) return;
+                int now = int.TryParse(number.Text.Trim(), out int n) ? n : -1;
+                int at = -1;
+                for (int i = 0; i < women.Count; i++) if (women[i].Index == now) { at = i; break; }
+                at = at < 0 ? 0 : ((at + by) % women.Count + women.Count) % women.Count;
+                Put(women[at].Index);
+            }
+            bar.Children.Add(new TextBlock
+            {
+                Text = "전신 번호", Foreground = GameUi.Text, FontSize = 12, VerticalAlignment = VerticalAlignment.Center,
+            });
+            bar.Children.Add(number);
+            var prev = GameUi.PushButton("◀", () => Step(-1), 34);
+            prev.Margin = new Thickness(6, 0, 0, 0);
+            bar.Children.Add(prev);
+            bar.Children.Add(GameUi.PushButton("▶", () => Step(1), 34));
+            var change = GameUi.PushButton("바꾸기", () =>
+            {
+                if (!int.TryParse(number.Text.Trim(), out int want)) return;
+                if (guests.At(want) is not { Female: true })
+                {
+                    ConfirmDialog.Tell(this, $"여자 전신 그림 {want}번이 없습니다");
+                    return;
+                }
+                Put(want);
+            }, 70);
+            change.Margin = new Thickness(6, 0, 0, 0);
+            bar.Children.Add(change);
+            back = GameUi.PushButton("원래 전신", () => Put(-1), 80);
+            back.Margin = new Thickness(6, 0, 0, 0);
+            bar.Children.Add(back);
+            Show();
+            return bar;
+        }
 
         // 얼굴 바꾸기(요청 — 여급 그림이 마음에 안 들 때) — 여자 초상화 번호를 넣어 고르거나, 그림을 새로 넣어 씌운다.
         // 원래 얼굴은 씌운 것만 걷는다. 술집 · 수첩 · 대화 모두 표(BarmaidTable.Barmaids)를 거쳐 바뀐 얼굴을 쓴다.

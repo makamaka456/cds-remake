@@ -1019,6 +1019,96 @@ internal sealed class PatronMenu(Window view, Engine.Game game, string cityName,
     /// </remarks>
     public void Report(Patron patron) => Alone(() => ReportNow(patron));
 
+    // ── 모드 「여급 보고 대행」 ───────────────────────────────────────────────
+
+    /// <summary>
+    /// 여급에게 맡긴 보고인지 — 집사 인사 · 계약 창 · 무기 묻기 · 도시 그림 막을 건너뛴다(요청, 원본에 없다).
+    /// 셈(사례 · 명성 · 친밀도 · 계약 끝)은 직접 보고와 같다(<see cref="ReportEach"/>).
+    /// </summary>
+    private bool _proxy;
+
+    /// <summary>
+    /// 여급에게 맡긴 보고 동안 후원자가 한 말 — 만나서 하는 대사로 띄우지 않고 모아 두었다가 편지 한 장으로 낸다(요청, <see cref="SendLetter"/>).
+    /// 직접 보고면 null 이다.
+    /// </summary>
+    private List<string>? _letter;
+
+    /// <summary>후원자가 한 마디 한다 — 직접 보고면 얼굴 대사 창, 대행 보고면 편지에 적는다.</summary>
+    private void PatronSays(Patron patron, string text)
+    {
+        if (_letter != null) _letter.Add(text);
+        else TalkDialog.Say(_view, FaceOf(patron), "", text);
+    }
+
+    /// <summary>모아 둔 말을 「○○의 편지」 한 장으로 띄운다. 적힌 것이 없으면 아무것도 안 한다.</summary>
+    private void SendLetter(Patron patron)
+    {
+        if (_letter is not { Count: > 0 } letter) return;
+        string him = _game.Sponsors?.FindByName(patron.Name)?.Name ?? patron.Name;
+        ConfirmDialog.Tell(_view, string.Join(Environment.NewLine, letter), $"{him}의 편지");
+        letter.Clear();
+    }
+
+    /// <summary>
+    /// 계약한 <b>자리</b>에 지금 앉은 후원자 — 은퇴했으면 뒷사람이다. 이 차림을 <b>계약 도시</b>로 지었을 때만 맞다
+    /// (<see cref="ForContract"/>). 아무도 없으면 null.
+    /// </summary>
+    public Patron? ContractSeat()
+    {
+        if (_player.Contract is not { } c) return null;
+        if (_game.Sponsors is { KnowsSeats: true } sponsors && sponsors.FindByName(c.Sponsor) is { } signed)
+            return sponsors.SeatedAt(signed.City, signed.Building, _player.Date.Year) is { } seated
+                ? LoadPatrons().FirstOrDefault(p => sponsors.FindByName(p.Name)?.Index == seated.Index)
+                : null;
+        return LoadPatrons().FirstOrDefault(p => p.Name == c.Sponsor);
+    }
+
+    /// <summary>
+    /// 계약 도시로 지은 후원자 차림 — 여급 보고 대행이 쓴다. 계약이 없거나 자리를 모르면 null.
+    /// </summary>
+    /// <param name="view">대사를 얹을 창(술집이 든 도시 그림).</param>
+    /// <param name="menu">지금 건물의 명령 창 — 보고하는 동안 접는다.</param>
+    public static PatronMenu? ForContract(Window view, Engine.Game game, GameMenuHost menu, GameMenuHost cityMenu,
+                                          int cityTrack, int culture)
+    {
+        if (game.Player.Contract is not { } c) return null;
+        if (game.Sponsors?.FindByName(c.Sponsor) is not { } signed) return null;
+        return new PatronMenu(view, game, c.City, menu, cityMenu, cityTrack, culture, signed.City);
+    }
+
+    /// <summary>
+    /// 여급이 보고를 맡지 못하는 까닭(여급이 하는 말). 맡을 수 있으면 null.
+    /// </summary>
+    /// <remarks>
+    /// 서적이 증거품인 발견물은 후원자가 돌려주는 것이라 직접 가야 한다(<see cref="Palace.KeepsakeCategory"/>).
+    /// 빌린 배는 막지 않는다 — 직접 보고처럼 보고가 끝나면 돌려보낸다(<see cref="ReturnLentShips"/>, 요청).
+    /// </remarks>
+    public string? ProxyBlock(Patron? patron, int hereCity)
+    {
+        if (_player.Contract is null) return "후원자님과 맺은 계약이 없으시잖아요.";
+        if (patron == null) return $"{_cityName}에는 지금 계약하신 분이 안 계신 것 같아요.";
+        if (hereCity == _cityId) return $"후원자님이 바로 이 {_cityName}에 계시잖아요. 직접 찾아가 보세요.";
+        var rows = ReportTargets(patron);
+        if (rows.Count == 0) return "아직 보고하실 만한 발견은 없으신 것 같은데요?";
+        if (rows.Any(r => r.GivesItem && _game.Items?.Find(r.ItemId) is { } item && item.Category == Palace.KeepsakeCategory))
+            return "책은 후원자님이 돌려주시는 거라, 직접 가져가셔야 할 것 같아요.";
+        // 모조품뿐이면 후원자가 가늠해 감옥까지 갈 수 있다(ReportCounterfeit) — 남의 손에 맡길 일이 아니다.
+        if (rows.All(r => r.Indirect)) return "그건 직접 보여 드리는 게 좋겠어요.";
+        return null;
+    }
+
+    /// <summary>그 후원자에게 보고할 발견물이 있는지 — 여급 대화의 「보고를 부탁한다」 줄을 켤지 본다.</summary>
+    public bool HasReportTargets(Patron? patron) => patron != null && ReportTargets(patron).Count > 0;
+
+    /// <summary>여급에게 맡긴 보고를 그 자리에서 매듭짓는다 — <see cref="ProxyBlock"/> 이 null 일 때만 부른다.</summary>
+    public void ProxyReport(Patron patron)
+    {
+        _proxy = true;
+        _letter = [];
+        try { Alone(() => ReportNow(patron)); }
+        finally { _proxy = false; _letter = null; }
+    }
+
     /// <summary>
     /// <b>선대의 계약</b>으로 보고할 때의 인사(<c>0x00411620</c>).
     /// </summary>
@@ -1122,7 +1212,8 @@ internal sealed class PatronMenu(Window view, Engine.Game game, string cityName,
             }
             // 모드 「후원자에게 무기 · 방어구 받기」 — 원본은 서적 말고는 후원자가 가져가, 엑스칼리버 같은 무기 · 방어구를
             // 가지려면 계약 없이 찾아 항구에서 발표해야 했다. 가지겠다면 남은 사례를 친밀도만큼 깎는다(Palace.ArmsCut).
-            else if (row.GivesItem && !kept && Local.Settings.GameSettings.PatronGivesArms
+            // 여급에게 맡긴 보고면 증거품은 이미 보냈다 — 돌려받을 길이 없다.
+            else if (!_proxy && row.GivesItem && !kept && Local.Settings.GameSettings.PatronGivesArms
                      && _game.Items?.Find(row.ItemId) is { Category: ItemTable.WeaponCategory or ItemTable.ArmorCategory } arms)
             {
                 int cut = Palace.ArmsCut(_player.ClosenessOf(patron.Name));
@@ -1235,7 +1326,7 @@ internal sealed class PatronMenu(Window view, Engine.Game game, string cityName,
     /// </remarks>
     private void WorldFinale(Patron patron, bool inTime, Func<string, string, string, string> Pick3)
     {
-        TalkDialog.Say(_view, FaceOf(patron), "", Pick3(
+        PatronSays(patron, Pick3(
             $"{_player.CallName}, 정말 잘 했네. 자네의 위업을 역사에 기리고 자자손손 전하겠네. 자네야 말로 최고의 모험가네.",
             "정말 잘 하셨습니다. 상상도 못할 고난을 넘어 오셨군요... 당신의 영광스러움을 나라안에 전합시다.",
             "정말로 대단하다. 아무도 성공 못한 모험을 잘 달성해 주었네. 자네야말로 영웅이네."));
@@ -1264,7 +1355,7 @@ internal sealed class PatronMenu(Window view, Engine.Game game, string cityName,
         int style = StyleOf(patron);
         string Pick3(string plain, string polite, string merchant) => style switch { 1 => polite, 2 => merchant, _ => plain };
 
-        TalkDialog.Say(_view, FaceOf(patron), "", inTime
+        PatronSays(patron, inTime
             ? Pick3("굉장하다! 잘 해주었다!!",
                     "이것은 상상 이상입니다!! 제 눈이 틀림없었던 것 같군요.",
                     "오오, 이거 굉장하군! 상상 이상의 것이다!! 기대를 져버리지 않았군.")
@@ -1295,7 +1386,7 @@ internal sealed class PatronMenu(Window view, Engine.Game game, string cityName,
         string ga = GameUi.Josa(what, "이", "가");
         string iga = GameUi.Josa(who, "이", "가");
 
-        TalkDialog.Say(_view, FaceOf(patron), "", inTime
+        PatronSays(patron, inTime
             ? Pick3($"{me}, 안됐지만 {what}{ga}, 벌써 {who}{iga} 발표했네. 노력한 건 알겠지만, {paid}닢 밖에 지불할 수 없네.",
                     $"{me}, {what}{ga} {who}{iga} 벌써 발표했습니다. 안됐지만 {paid}닢 밖에 지불할 수 없습니다.",
                     $"늦었군, {me}. {what}{ga} {who}{iga} 발표했네. 사례는 {paid}닢이면 되겠지.")
@@ -1329,7 +1420,7 @@ internal sealed class PatronMenu(Window view, Engine.Game game, string cityName,
         string eun = GameUi.Josa(what, "은", "는");
         string iga = GameUi.Josa(who, "이", "가");
 
-        TalkDialog.Say(_view, FaceOf(patron), "", inTime
+        PatronSays(patron, inTime
             ? Pick3($"{me}, 안됐지만 발견한 {what}{eun} 벌써 {who}에 의해 발표되었네. 이렇다면 {paid}닢 밖에 지불할 수 없네.",
                     $"{me}, 당신이 발견한 {what}{eun} {who}{iga} 먼저 발표했습니다. 안됐지만, {paid}닢 밖에 지불할 수 없습니다.",
                     $"늦었군, {me}. {what}{eun} 벌써 {who}{iga} 발표했네. 사례는 {paid}닢으로 충분하겠지.")
@@ -1356,7 +1447,7 @@ internal sealed class PatronMenu(Window view, Engine.Game game, string cityName,
     {
         int style = StyleOf(patron);
         string Pick3(string plain, string polite, string merchant) => style switch { 1 => polite, 2 => merchant, _ => plain };
-        void Say(string words) => TalkDialog.Say(_view, FaceOf(patron), "", words);
+        void Say(string words) => PatronSays(patron, words);
 
         switch (grade, inTime)
         {
@@ -1580,7 +1671,7 @@ internal sealed class PatronMenu(Window view, Engine.Game game, string cityName,
         if (contract == null || rows.Count == 0) return;
 
         var face = FaceOf(patron);
-        void Say(string text) => TalkDialog.Say(_view, face, "", text);
+        void Say(string text) => PatronSays(patron, text);
 
         // 말투는 교섭과 같은 셋이다(0x00469450) — 여자면 존댓말, 상인 갈래면 둘째 반말, 그 밖은 반말.
         int style = StyleOf(patron);
@@ -1619,6 +1710,13 @@ internal sealed class PatronMenu(Window view, Engine.Game game, string cityName,
         _game.Bgm.Play(BgmPlayer.SponsorTrack);
         try
         {
+            if (_proxy)
+            {
+                // 여급에게 맡긴 보고 — 그 도시로 가는 항해사가 증거품과 함께 전하고, 후원자의 답을 받아 온 셈이다.
+                string patronName = _game.Sponsors?.FindByName(patron.Name)?.Name ?? patron.Name;
+                GameDialog.Show(_view, $"항해사가 {_cityName}의 {patronName}에게 보고와 증거품을 전했다.");
+            }
+            else
             Steward(seated
                 ? inTime
                     ? $"아니, {me}님. 귀환을 축하드립니다. {rank}{GameUi.Josa(rank, "이", "가")} 기다리고 계십니다. 안내하지요."
@@ -1629,7 +1727,8 @@ internal sealed class PatronMenu(Window view, Engine.Game game, string cityName,
 
             // 계약을 맺은 사람이 은퇴하고 뒷사람이 그 자리에 앉았으면 인사가 통째로 다르다
             // (0x00411620) — 집사가 자리가 바뀐 것을 먼저 이르고 대신 보고해 준다.
-            if (!seated)
+            if (_proxy) { }
+            else if (!seated)
                 HandOver(patron, contract, Pick3);
             else
             {
@@ -1646,12 +1745,13 @@ internal sealed class PatronMenu(Window view, Engine.Game game, string cityName,
 
             // 인사 다음에 <b>계약 정보 창</b>이 뜬다 — 발견물과 증거품이 거기 적힌다.
             var sheet = GameInfo.ContractSheetOf(_game);
+            if (!_proxy)
             ContractDialog.Show(_view, sheet.Contract, _player.Date,
                                 sheet.HintName, sheet.Found, sheet.Evidence,
                                 _game.Sponsors?.FindByName(sheet.Contract?.Sponsor ?? "")?.Name,
                                 close: "확인");
 
-            var stage = _view as CityPicView;
+            var stage = _proxy ? null : _view as CityPicView;
             int paid;
             Palace.ReportGrade grade;
             bool scooped, caught;
@@ -1672,11 +1772,13 @@ internal sealed class PatronMenu(Window view, Engine.Game game, string cityName,
             // (0x00411C1E · 0x00411C76).
             string him = _game.Sponsors?.FindByName(patron.Name)?.Name ?? patron.Name;
             // 모조품을 들켰으면 사례 줄도 마무리 말도 없다(0x0041243D 로 곧장 빠진다).
-            if (!caught)
-                GameDialog.Show(_view, grade != Palace.ReportGrade.Poor && !scooped
+            string? money = caught ? null
+                : grade != Palace.ReportGrade.Poor && !scooped
                     ? $"금화 {paid}닢을 받았다!"
                     : inTime ? $"{him}{GameUi.Josa(him, "은", "는")} 금화 {paid}닢 밖에 지불하지 않았다!"
-                             : $"{him}{GameUi.Josa(him, "은", "는")} 돈을 지불하지 않았다!");
+                             : $"{him}{GameUi.Josa(him, "은", "는")} 돈을 지불하지 않았다!";
+            // 대행 보고면 사례 알림은 편지를 읽은 뒤에 낸다 — 편지와 함께 온 셈이다.
+            if (money != null && !_proxy) GameDialog.Show(_view, money);
 
             // 마무리 대사(0x00411010 — 기한 · 세계일주인가 · 남이 먼저 발표했는가 셋을 받는다).
             // <code>
@@ -1695,6 +1797,11 @@ internal sealed class PatronMenu(Window view, Engine.Game game, string cityName,
                 : Pick3("무슨 일이 있으면 또 오게나.",
                         "다시 모험을 하게 되신다면 여기에 와 주십시오.",
                         "또 흥미있는 이야기가 있을 때는 원조하겠네. 부담없이 와 주게나."));
+            if (_proxy)
+            {
+                SendLetter(patron);
+                if (money != null) GameDialog.Show(_view, money);
+            }
         }
         catch
         {
@@ -2110,7 +2217,7 @@ internal sealed class PatronMenu(Window view, Engine.Game game, string cityName,
         _player.Endear(patron.Name, -Player.MaxCloseness);
 
         // 부하는 말없이 다 흩어지고(0x004534E0 — 자리마다 행적에 해고를 적는다), 아내와 아이도 사라진다(0x00465900 · 0x0047D640).
-        for (int slot = 0; slot < _player.Mates.Count; slot++) _player.Dismiss(slot, PersonIdOf(_player.MateAt(slot)));
+        for (int slot = 0; slot < _player.Mates.Count; slot++) _player.Dismiss(slot, _player.MateIdAt(slot));
         _player.Marry(null);
         _player.ClearChildren();
 
@@ -2120,10 +2227,6 @@ internal sealed class PatronMenu(Window view, Engine.Game game, string cityName,
         TalkDialog.Say(_view, FaceOf(patron), "", "용케도 살아 있었군. 끈질긴 놈이군.");
         return false;
     }
-
-    /// <summary>그 이름의 인물 번호. 표에 없으면 -1.</summary>
-    private int PersonIdOf(string name) =>
-        _game.World?.People.FirstOrDefault(r => r.Name == name)?.Id ?? -1;
 
     /// <summary>게임을 끝낸다 — 도시 발견 대본이 게임 오버로 끝날 때와 같은 차례다.</summary>
     private void EndGame()
@@ -2176,12 +2279,13 @@ internal sealed class PatronMenu(Window view, Engine.Game game, string cityName,
             if (name.Length == 0) continue;
 
             var face = _player.MateInfoOf(name) is { } info ? _game.MateFace(info) : null;
-            int baseFee = _game.World?.People.FirstOrDefault(r => r.Name == name)?.Fee ?? 0;
+            int person = _player.MateIdAt(slot);   // 자리에 적힌 인물 번호로 찾는다
+            int baseFee = _game.MateRow(slot)?.Fee ?? 0;
             int fee = Math.Max(0, baseFee * (10 - eloquence) / 3);
 
             if (fee > _player.Gold)
             {
-                _player.Dismiss(slot, PersonIdOf(name));
+                _player.Dismiss(slot, person);
                 TalkDialog.Say(_view, face, "", "이것으로 제독과의 계약을 달성했군요. 또 일이 있으면 불러 주십시오.");
                 continue;
             }
@@ -2194,8 +2298,8 @@ internal sealed class PatronMenu(Window view, Engine.Game game, string cityName,
                 continue;
             }
 
-            _player.Dismiss(slot, PersonIdOf(name));
-            PlayStats.Dismissed(PersonIdOf(name), name);
+            _player.Dismiss(slot, person);
+            PlayStats.Dismissed(person, name);
             TalkDialog.Say(_view, face, "", "또 일이 있으면 불러 주십시오!");
         }
     }

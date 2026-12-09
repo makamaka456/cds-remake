@@ -190,7 +190,18 @@ public sealed partial class WorldMapWindow : Window
         bool inCity = town != null;
         if (inCity && city == _game.Player.CityId) return Lang.T("지금 있는 도시입니다");
         if (inCity && town is not { CanSailOut: true }) return Lang.T("이 도시에는 함대가 없어 배로 떠날 수 없습니다");
-        if (!inCity && (_host.SeaBlocked || _host.IsOnLand)) return Lang.T("바다에 있을 때만 자동이동할 수 있습니다");
+        if (!inCity && _host.SeaBlocked) return Lang.T("바다에 있을 때만 자동이동할 수 있습니다");
+        if (!inCity && _host.IsOnLand)
+        {
+            // 육지면 모드 「뭍 자동이동」으로 그 도시까지 걸어간다 — 자리를 찍을 때(SailToSpotAt)와 같다(제보 — 도시를 고르면 바다에서만 된다고 막혔다).
+            if (!GameSettings.LandAutoWalk) return Lang.T("육지에서 걸어가려면 모드 창 「실험」 탭의 「뭍 자동이동」을 켜 주세요");
+            if (!GameMapCoords.TryCityCell(city, out double walkX, out double walkY)) return Lang.T("그 도시를 찾지 못했습니다");
+            var (walked, said) = _host.StartAutoWalk(walkX, walkY);
+            if (!walked) return Lang.T(said);
+            CloseCommandForAutoMove();
+            Say($"[{name}]{GameUi.Josa(name, "으로", "로")} 걸어갑니다");
+            return "";
+        }
         if (SailGoals(city) is not [var goal, ..]) return Lang.T("바닷길을 찾지 못했습니다");
 
         _sailTo = city;
@@ -677,6 +688,18 @@ public sealed partial class WorldMapWindow : Window
     /// </summary>
 
     /// <summary>
+    /// 지도 창에 딸린 <b>사건 창</b>(발견물 그림 · 물음 상자 따위)이 떠 있는지 — 미니맵과 비·눈 층이 이것을 보고 숨는다.
+    /// </summary>
+    /// <remarks>
+    /// 지도에 늘 붙어 있는 쪽지 창(배 속도 <see cref="FleetLabelWindow"/> · 항해 일수 · 기능 쪽지 ·
+    /// 빠른 메뉴 ☰ 단추 <see cref="SeaQuickButton"/>)은 사건 창이 아니다. 세면 그것이 떠 있는 내내 숨는다 —
+    /// 빠른 메뉴 단추가 빠져 있어 항해 중에만 미니맵 · 비 그림이 안 떴다(버그 리포트 #113 · #114 · #115).
+    /// </remarks>
+    private bool EventWindowOpen() =>
+        OwnedWindows.Cast<Window>().Any(w => w.IsVisible
+            && w is not (FleetLabelWindow or SeaDaysBadge or SkillOverlayWindow or SeaQuickButton));
+
+    /// <summary>
     /// 미니맵을 띄울 때인지 따지고 배 자리로 옮긴다 — 켜 두었고, 지도가 앞이고, <b>도시 밖</b>(항해·뭍 이동)일 때만.
     /// </summary>
     /// <remarks>
@@ -968,7 +991,7 @@ public sealed partial class WorldMapWindow : Window
                         bgm: _game.Bgm);
 
         // 대신 나간 사람이 다친다(0x004AA5F8).
-        if (mate is { } hurt) player.HurtMate(hurt.Name, duel.BodyLost);
+        if (mate is { } hurt) player.HurtMate(hurt, duel.BodyLost);
         else player.Hurt(duel.BodyLost);
 
         if (duel.Won != true) return false;
@@ -1160,6 +1183,8 @@ public sealed partial class WorldMapWindow : Window
         // 누적 캐릭터가 옛 공략을 되짚으면 그 도시가 그 나라로 넘어가고 알림이 뜬다(0x00409A7E).
         replay.Captured = (person, city, nation) =>
         {
+            // 이미 그 나라 땅이면(역사 항해자가 먼저 넘겼다) 알리지 않는다 — 같은 공략 알림이 두 번 뜬다(제보 #97).
+            if (_game.CityRows?.NationOf(city) == nation) return;
             Engine.Market.CityHistory.ChangeNation(_game.Player, _game.CityRows, _game.Nations, city, nation);
             string who = world.People.FirstOrDefault(r => r.Id == person)?.Name ?? "";
             string town = _game.CityName(city);
@@ -2144,6 +2169,9 @@ public sealed partial class WorldMapWindow : Window
             _game.Player.RestoreVisitedCities(saved.VisitedCities);
             _game.Player.RestoreCityVisits(saved.CityVisits, saved.LastCity);
             _game.Player.RestoreExecuted(saved.Executed);
+            _game.Player.RestoreHireUnlocked(saved.HireUnlocked);
+            _game.Player.RestoreMateIds(saved.MateIds);
+            _game.FillMateIds();   // 옛 세이브 — 번호가 없는 자리는 이름으로 한 번 찾아 채운다
             // 누적 캐릭터를 앉힌 날과 늦어짐 — 세상을 새로 지을 때 AttachCumulative 가 다시 앉힌다.
             // 이 칸 앞의 세이브는 등장시키지 않은 판으로 연다.
             _game.Player.RestoreAcc(saved.AccOpened, saved.AccLate, saved.AccPlayed, saved.AccSeats);
@@ -2335,7 +2363,7 @@ public sealed partial class WorldMapWindow : Window
     /// 상륙한 자리에서 <see cref="GameMenuHost.Refresh"/> 하면 그대로 승선 줄이 된다.
     /// </summary>
     /// <summary>도시에 드는 문 — 바다에서는 항구(건물 0), 뭍에서는 성문(건물 10).</summary>
-    private const int HarborCode = 0, GateCode = 10;
+    private const int HarborCode = 0, GateCode = 10, MarketCode = 7;
 
     private GameMenu CommandMenuBox()
     {
@@ -2603,7 +2631,7 @@ public sealed partial class WorldMapWindow : Window
     private string CoordLine()
     {
         if (_host.SeaBlocked || !_game.Player.Items.Contains(SextantItem)) return "";
-        var (lat, lon) = _host.ShipLatLon;
+        var (lat, lon) = _host.FleetLatLon;   // 뭍에서도 대 둔 함대 자리(버그 리포트 #90)
         return $"{(lat >= 0 ? "북위" : "남위")} {Math.Abs(lat),3:F0}도" +
                $"  {(lon >= 0 ? "동경" : "서경")} {Math.Abs(lon),3:F0}도";
     }
@@ -3023,7 +3051,7 @@ public sealed partial class WorldMapWindow : Window
         int nation = _game.CityRows?.NationOf(city) ?? -1;
         int entry = Standoff.EntryOf(_game.Player, _game.Nations, nation);
         bool angry = nation >= 0 && Standoff.Barred(entry, byLand);
-        bool treaty = Standoff.TreatyBars(_game.Player.Date.Year, _game.Player.Nation, nation);
+        bool treaty = Standoff.TreatyBars(_game.Player.Date.Year, _game.FlagNation, nation);   // 계약 중이면 후원자 나라(0x005B394C)
         if (!angry && !treaty) return true;
 
         // 조약 쪽은 무엇에 막혔는지를 먼저 이른다(0x0046A6C0) — <b>문지기가 얼굴을 걸고</b>
@@ -3033,7 +3061,7 @@ public sealed partial class WorldMapWindow : Window
         if (treaty && !angry)
         {
             string theirs = _game.Nations?.Find(nation)?.Name ?? "";
-            string mine = _game.Player.NationName;
+            string mine = _game.FlagNationName;   // 0x0046A6C0 — 계약 중이면 후원자 나라 이름
             int culture = _game.CityRows?.CultureOf(city) ?? 0;
             var gate = _game.SpeakerFace(Standoff.GateSpeaker(byLand), culture);
             // 문지기 말이다 — 대사 창이 말 수준만큼 뭉개고 부관 · 통역이 옮긴다(HostileCityMenu.Run 이 GateListener 를 걸어 둔 채 부른다).
@@ -4083,7 +4111,7 @@ public sealed partial class WorldMapWindow : Window
                 // 예전에는 남의 나라 배와 싸우고 「악명이 0 올라갔다!」가 떴다.
                 if (fame > 0)
                 {
-                    player.Fame = Math.Min(FleetRaid.MaxRenown, player.Fame + fame);
+                    player.Fame = Math.Min(FleetRaid.MaxFame, player.Fame + fame);
                     ConfirmDialog.Tell(board, $"명성이 {fame} 올라갔다{bang}", Title);
                 }
                 if (infamy > 0)
@@ -5738,7 +5766,7 @@ public sealed partial class WorldMapWindow : Window
                             bgm: _game.Bgm);
 
             // 대신 나간 사람이 다친다(0x004AA5CA).
-            if (stand is { } hurtStand) _game.Player.HurtMate(hurtStand.Name, duel.BodyLost);
+            if (stand is { } hurtStand) _game.Player.HurtMate(hurtStand, duel.BodyLost);
             else _game.Player.Hurt(duel.BodyLost);
 
             if (duel.Won == true)

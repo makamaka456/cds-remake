@@ -119,6 +119,9 @@ public sealed class GameSettingsData
     /// <summary>항해 화면 오른쪽 위에 빠른 메뉴 단추(함대정보 · 실린 짐)를 띄울지. 원본에 없는 것이라 꺼 두고 시작한다.</summary>
     public bool SeaQuickMenu { get; set; }
 
+    /// <summary>빠른 메뉴에 세울 줄(이름, 차례대로). 비었으면 기본(함대정보 · 실린 짐)이다. 설정 창 「빠른 메뉴」 탭에서 고친다(요청).</summary>
+    public List<string>? QuickMenu { get; set; }
+
     /// <summary>지도가 배를 늘 한가운데에 두고 따라 흐를지. 원본은 가장자리에서 넘기므로 꺼 두고 시작한다.</summary>
     public bool ShipCentered { get; set; }
 
@@ -418,6 +421,9 @@ public sealed class GameSettingsData
     /// <summary>원본 274개에 <b>더해 넣은 발견물</b>(돌묵상어 따위)과 그 힌트를 게임에 낼지. 켜 두고 시작한다.</summary>
     public bool ExtraDiscoveries { get; set; } = true;
 
+    /// <summary>사람이 지은 퀘스트를 돌릴지. 지은 것이 있을 때만 도는 것이라 켜 두고 시작한다.</summary>
+    public bool ExtraQuests { get; set; } = true;
+
     /// <summary>앱에 실은 <b>추가 선박</b>(asset/ship-added — 바사 · 케치)을 조선소에 낼지. 켜 두고 시작한다(파워업키트가 켠다).</summary>
     public bool ExtraShips { get; set; } = true;
 
@@ -429,6 +435,12 @@ public sealed class GameSettingsData
 
     /// <summary>보고 때 무기 · 방어구 증거품을 가질지 후원자가 물을지. 원본에 없어 꺼 두고 시작한다.</summary>
     public bool PatronGivesArms { get; set; }
+
+    /// <summary>친해진 여급이 후원자 보고를 대신 보내 줄지. 원본에 없어 꺼 두고 시작한다.</summary>
+    public bool BarmaidProxyReport { get; set; }
+
+    /// <summary>여급과 말이 안 통하면 부관 · 통역이 옮겨 줄지. 원본에 없어 꺼 두고 시작한다.</summary>
+    public bool BarmaidInterpreter { get; set; }
 
     /// <summary>Lua 애드온을 읽을지. 원본에 없어 꺼 두고 시작한다.</summary>
     public bool AddOns { get; set; }
@@ -1270,6 +1282,23 @@ public static class GameSettings
         set => Set(d => d.SeaQuickMenu = value);
     }
 
+    /// <summary>빠른 메뉴에 넣을 수 있는 줄 — 항해 중 커맨드 「정보」 · 「지도를 본다」와 보조 창에서 골랐다. 이름이 곧 열쇠다.</summary>
+    public static readonly string[] QuickMenuChoices =
+        ["함대정보", "실린 짐", "인물정보", "소지품정보", "힌트정보", "계약정보", "후원자정보",
+         "항해지도", "주변지도", "항해일지", "세계지도", "발견물 지도"];
+
+    /// <summary>빠른 메뉴 기본 줄.</summary>
+    public static readonly string[] DefaultQuickMenu = ["함대정보", "실린 짐"];
+
+    /// <summary>빠른 메뉴에 세울 줄(차례대로). 모르는 이름은 걸러 낸다. 하나도 없으면 기본이다.</summary>
+    public static IReadOnlyList<string> QuickMenuItems
+    {
+        get => Get(d => d.QuickMenu) is { Count: > 0 } list
+            ? [.. list.Where(n => Array.IndexOf(QuickMenuChoices, n) >= 0)]
+            : DefaultQuickMenu;
+        set => Set(d => d.QuickMenu = [.. value]);
+    }
+
     /// <summary>항해 일수 — 항해 중 지도 왼쪽 위 동그라미에 출항한 지 며칠인지 띄운다. 모드 창에서 켜고 끈다.</summary>
     public static bool ShowSeaDays
     {
@@ -1692,6 +1721,28 @@ public static class GameSettings
     }
 
     /// <summary>
+    /// 여급 보고 대행 — 친밀도가 <see cref="Engine.Town.Barmaids.ProxyNeeded"/> 이상인 여급에게, 계약한 후원자의 도시로 가는 항해사 편에
+    /// 보고를 부탁한다. 증거품은 보내 돌려받지 못하고, 서적이 증거품인 발견물은 맡지 않고, 빌린 배는 함께 돌려보낸다. 기본은 끔, 파워업키트면 켬.
+    /// </summary>
+    public static bool BarmaidProxyReport
+    {
+        // 파워업키트면 늘 켜진다(사용자 — 파워업키트는 기본 켬).
+        get => Get(d => d.BarmaidProxyReport) || ModPreset == 4;
+        set => Set(d => d.BarmaidProxyReport = value);
+    }
+
+    /// <summary>
+    /// 여급 통역 — 제독이 여급 말을 못 해도 부관 · 통역이 그 말을 하면 옮겨 준다. 여급 말이 또렷이 들리고 설득 · 선물 · 프로포즈 줄이 서서
+    /// 친밀도를 올릴 수 있다(요청). 원본은 이 줄들을 제독 본인의 말 수준으로만 연다(<c>0x00466850</c>). 기본은 끔, 파워업키트면 켬.
+    /// </summary>
+    public static bool BarmaidInterpreter
+    {
+        // 파워업키트면 늘 켜진다(사용자 — 파워업키트는 기본 켬).
+        get => Get(d => d.BarmaidInterpreter) || ModPreset == 4;
+        set => Set(d => d.BarmaidInterpreter = value);
+    }
+
+    /// <summary>
     /// 애드온 — <c>%APPDATA%\CdsHelper\AddOns</c> 의 Lua 애드온을 읽어 지도 위에 제 패널을 띄운다(<see cref="UI.AddOns.AddOnHost"/>).
     /// 원본에 없다. 기본은 끔.
     /// </summary>
@@ -2065,6 +2116,16 @@ public static class GameSettings
     {
         get => Get(d => d.ExtraDiscoveries);
         set => Set(d => d.ExtraDiscoveries = value);
+    }
+
+    /// <summary>
+    /// 사람이 지은 퀘스트(<see cref="Local.Helpers.UserQuests"/>)를 게임에서 돌릴지 — 끄면 퀘스트가 안 일어나고, 「추가 퀘스트」 줄도 숨는다.
+    /// 진행은 세이브에 남아 다시 켜면 이어진다.
+    /// </summary>
+    public static bool ExtraQuests
+    {
+        get => Get(d => d.ExtraQuests);
+        set => Set(d => d.ExtraQuests = value);
     }
 
     /// <summary>

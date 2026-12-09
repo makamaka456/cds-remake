@@ -97,6 +97,9 @@
         <Compile Include="..\CdsHelper.Game\Local\Helpers\GameFont.cs" Link="Shared\CdsHelper.Game\Local\Helpers\GameFont.cs" />
         <Compile Include="..\CdsHelper.Game\Local\Helpers\GamePalette.cs" Link="Shared\CdsHelper.Game\Local\Helpers\GamePalette.cs" />
         <Compile Include="..\CdsHelper.Game\UI\Views\FrameArt.cs" Link="Shared\CdsHelper.Game\UI\Views\FrameArt.cs" />
+        <Compile Include="..\CdsHelper.Game\Local\Helpers\AddedPersons.cs" Link="Shared\CdsHelper.Game\Local\Helpers\AddedPersons.cs" />
+        <Compile Include="..\CdsHelper.Game\UI\Views\PortraitPickerDialog.cs" Link="Shared\CdsHelper.Game\UI\Views\PortraitPickerDialog.cs" />
+        <Compile Include="..\CdsHelper.Game\Engine\Table\UserQuests.cs" Link="Shared\CdsHelper.Game\Engine\Table\UserQuests.cs" />
         <Compile Include="..\CdsHelper.Game\Engine\Table\AddedCities.cs" Link="Shared\CdsHelper.Game\Engine\Table\AddedCities.cs" />
         <Compile Include="..\CdsHelper.Game\Local\Helpers\DiscoveryShare.cs" Link="Shared\CdsHelper.Game\Local\Helpers\DiscoveryShare.cs" />
         <Compile Include="..\CdsHelper.Game\Local\Helpers\Dk4MapArt.cs" Link="Shared\CdsHelper.Game\Local\Helpers\Dk4MapArt.cs" />

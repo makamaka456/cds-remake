@@ -103,7 +103,9 @@ public sealed class LiveMapWindow : Window
         Action<Window, double, double>? CityPrices = null,
         Func<double, double, string>? SailToSpot = null,
         Func<(IReadOnlyList<(double X, double Y)> Route, int Index)?>? PlannedRoute = null,
-        Action<Window, double, double>? CityLibrary = null);
+        Action<Window, double, double>? CityLibrary = null,
+        Func<double, double, (string[] Sponsors, string[] Barmaids, bool Market)>? CityPeople = null,
+        Func<int>? PeopleVersion = null);
 
     // CityLibrary — 도서관이 있는 도시 오른쪽 단추 메뉴의 「도서관」(요청, 모드 「도서관 책 보기」를 켰을 때만 보인다).
     // 그 도시 도서관의 책과 실린 힌트를 늘어놓는 창을 띄운다.
@@ -188,10 +190,18 @@ public sealed class LiveMapWindow : Window
     /// <remarks>Badge: 점 위에 얹는 글자 — 도서관이 있는 도시는 「도」(요청). 없으면 null.</remarks>
     private readonly List<(System.Windows.Shapes.Ellipse Dot, TextBlock? Tag, double X, double Y, double Size, TextBlock? Badge)> _pins = [];
 
-    private Border _baseButton = null!, _spotsButton = null!, _yetButton = null!, _cityButton = null!, _followButton = null!;
+    /// <summary>
+    /// 도시 점 위의 작은 원 — 「스」(지금 앉아 있는 후원자) · 「여」(지금 술집에 나와 있는 여급) · 「시」(시장)(요청).
+    /// 있는 것만 왼쪽부터 나란히 세우고 줄 가운데를 도시 점에 맞춘다 — Slot 은 몇째, Count 는 그 도시에 선 원 수다.
+    /// CitySize 는 아래 도시 점의 크기(화면 점)다.
+    /// </summary>
+    private readonly List<(System.Windows.Shapes.Ellipse Dot, TextBlock Text, double X, double Y, int Slot, int Count, double CitySize)> _people = [];
+
+    private Border _baseButton = null!;
+    private CheckBox _spotsButton = null!, _yetButton = null!, _cityButton = null!, _followButton = null!;
 
     /// <summary>「칸 정보 켜기 · 끄기」 — 고르기 모드에는 없다(그때는 칸 정보 줄을 늘 띄운다).</summary>
-    private Border? _hoverButton;
+    private CheckBox? _hoverButton;
 
     private int _zoom = ZoomStart;
     private double _vx, _vy;               // 보이는 자리의 왼쪽 위(칸)
@@ -219,7 +229,8 @@ public sealed class LiveMapWindow : Window
     private (int X, int Y)? _pickFrom;
     private DiscoveryAreaPicker.Area? _picked;
     private bool _pickLand;
-    private Border? _landButton, _areasButton;
+    private Border? _landButton;
+    private CheckBox? _areasButton;
 
     private bool Picking => _pick != null;
 
@@ -387,34 +398,34 @@ public sealed class LiveMapWindow : Window
             Tick();
         }, 150);
         bar.Children.Add(_baseButton);
-        _spotsButton = Button("", () =>
+        _spotsButton = Check("발견물", on =>
         {
-            if (GameSettings.LiveMapParchment) GameSettings.DiscoveryMapSpots = !GameSettings.DiscoveryMapSpots;
-            else GameSettings.LiveMapSpots = !GameSettings.LiveMapSpots;
+            if (GameSettings.LiveMapParchment) GameSettings.DiscoveryMapSpots = on;
+            else GameSettings.LiveMapSpots = on;
             Refresh();
-        }, 120);
+        });
         bar.Children.Add(_spotsButton);
-        _yetButton = Button("", () => { GameSettings.DiscoveryMapYet = !GameSettings.DiscoveryMapYet; Refresh(); }, 140);
+        _yetButton = Check("못 찾은 것", on => { GameSettings.DiscoveryMapYet = on; Refresh(); });
         bar.Children.Add(_yetButton);
-        _cityButton = Button("", () => { GameSettings.DiscoveryMapCities = !GameSettings.DiscoveryMapCities; Refresh(); }, 110);
+        _cityButton = Check("도시", on => { GameSettings.DiscoveryMapCities = on; Refresh(); });
         // 도시 고르기에서는 도시를 늘 보이니 켜고 끄는 단추가 없다.
         if (src.CityClick == null) bar.Children.Add(_cityButton);
-        _followButton = Button("", () => SetFollow(!GameSettings.LiveMapFollow), 130);
+        _followButton = Check("따라가기", SetFollow);
         if (pick == null)
         {
             bar.Children.Add(_followButton);
-            _hoverButton = Button("", () => { GameSettings.LiveMapHover = !GameSettings.LiveMapHover; RefreshButtons(); }, 130);
+            _hoverButton = Check("칸 정보", on => { GameSettings.LiveMapHover = on; RefreshButtons(); });
             bar.Children.Add(_hoverButton);
-            bar.Children.Add(Button("내 위치로", ToShip, 100));
-            bar.Children.Add(Button("경로 지우기", () => { ShipTrail.Clear(); Tick(); }, 110));
+            bar.Children.Add(IconButton(LocateGlyph, "내 위치로", ToShip));
+            bar.Children.Add(IconButton(EraseGlyph, "경로 지우기", () => { ShipTrail.Clear(); Tick(); }));
         }
         else
         {
             // 고르기 모드 — 표식 단추 대신 다른 발견물 자리 · 육지/바다 · 고르기/그만두기.
             _spotsButton.Visibility = _yetButton.Visibility = Visibility.Collapsed;
-            _areasButton = Button("", () => { _areaLayer.Visibility = _areaLayer.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible; RefreshButtons(); }, 150);
+            _areasButton = Check("다른 발견물", on => { _areaLayer.Visibility = on ? Visibility.Visible : Visibility.Collapsed; RefreshButtons(); });
             bar.Children.Add(_areasButton);
-            if (src.Ship() != null) bar.Children.Add(Button("내 위치로", ToShip, 100));
+            if (src.Ship() != null) bar.Children.Add(IconButton(LocateGlyph, "내 위치로", ToShip));
 #if ANDROID
             _drawButton = Button("", () => SetDrawArmed(!_drawArmed), 130);
             bar.Children.Add(_drawButton);
@@ -566,6 +577,52 @@ public sealed class LiveMapWindow : Window
     /// <summary>떠 있으면 닫는다 — 게임을 새로 불러올 때 따위.</summary>
     internal static void CloseOpen() => _open?.Close();
 
+    /// <summary>이벤트가 몇 겹 돌고 있는지 — 대본 안에서 대본이 또 돌아도(마을대사 알림) 맨 바깥이 끝날 때만 되살린다.</summary>
+    private static int _eventDepth;
+
+    /// <summary>이벤트 때문에 숨긴 창. 숨긴 것이 없으면 null.</summary>
+    private static LiveMapWindow? _hiddenForEvent;
+
+    /// <summary>
+    /// 이벤트(발견 · 이야기 대본)가 도는 동안 떠 있는 세계지도 창을 숨기고, 끝나면 도로 띄운다(요청 — 지도가 대사 창을 가렸다).
+    /// </summary>
+    /// <param name="owner">이벤트 창을 얹을 자리. 이 창이 세계지도 창이거나 그 창에 딸렸으면 숨기지 않는다 — 함께 숨어 버린다.</param>
+    internal static IDisposable HideDuringEvent(Window? owner)
+    {
+        if (_eventDepth++ == 0 && _open is { IsVisible: true } map && !OwnedBy(owner, map))
+        {
+            _hiddenForEvent = map;
+            map.Hide();
+        }
+        return new EventScope();
+    }
+
+    private static bool OwnedBy(Window? w, Window map)
+    {
+        for (; w != null; w = w.Owner)
+            if (ReferenceEquals(w, map)) return true;
+        return false;
+    }
+
+    private sealed class EventScope : IDisposable
+    {
+        private bool _done;
+
+        public void Dispose()
+        {
+            if (_done) return;
+            _done = true;
+            if (--_eventDepth > 0 || _hiddenForEvent is not { } map) return;
+            _hiddenForEvent = null;
+            if (!ReferenceEquals(_open, map)) return;   // 그사이 닫혔다(게임 불러오기 따위)
+            // 다시 띄우며 앞을 뺏지 않는다 — 이벤트 뒤 지도 창이 하던 조작을 그대로 잇는다.
+            bool activated = map.ShowActivated;
+            map.ShowActivated = false;
+            map.Show();
+            map.ShowActivated = activated;
+        }
+    }
+
     /// <summary>
     /// 고르기 모드로 띄워 범위를 고르게 한다 — 닫힐 때까지 기다린다. 그만두면 null.
     /// </summary>
@@ -646,6 +703,42 @@ public sealed class LiveMapWindow : Window
         return b;
     }
 
+    /// <summary>켜고 끄는 줄 — 모드 창처럼 체크박스다(요청). 사람이 눌렀을 때만 <paramref name="set"/> 을 부른다.</summary>
+    private static CheckBox Check(string label, Action<bool> set)
+    {
+        var box = new CheckBox
+        {
+            Content = Lang.T(label),
+            Foreground = GameUi.Text,
+            FontWeight = FontWeights.Bold,
+            FontSize = 14,
+            Margin = new Thickness(8, 2, 8, 2),
+            VerticalAlignment = VerticalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
+        };
+        box.Click += (_, _) => set(box.IsChecked == true);
+        return box;
+    }
+
+    /// <summary>Segoe MDL2 Assets 의 「위치」 · 「지우개」 글리프.</summary>
+    private static readonly string LocateGlyph = char.ConvertFromUtf32(0xE81D), EraseGlyph = char.ConvertFromUtf32(0xE75C);
+
+    /// <summary>글 대신 아이콘을 얹은 단추 — 무엇인지는 마우스를 올리면 뜬다(요청).</summary>
+    private static Border IconButton(string glyph, string tip, Action run)
+    {
+        var b = Button("", run, 40);
+        if (b.Child is TextBlock t)
+        {
+            t.Text = glyph;
+            t.FontFamily = new FontFamily("Segoe MDL2 Assets");
+            t.FontWeight = FontWeights.Normal;
+            t.FontSize = 16;
+            t.Margin = new Thickness(0, 1, 0, 1);
+        }
+        b.ToolTip = Lang.T(tip);
+        return b;
+    }
+
     private static void SetText(Border button, string text)
     {
         if (button.Child is TextBlock t) t.Text = text;
@@ -656,17 +749,17 @@ public sealed class LiveMapWindow : Window
         bool parchment = GameSettings.LiveMapParchment;
         SetText(_baseButton, Lang.T("바탕") + ": " + Lang.T(parchment ? "양피지" : "게임 지도"));
         bool spots = parchment ? GameSettings.DiscoveryMapSpots : GameSettings.LiveMapSpots;
-        SetText(_spotsButton, Lang.T("발견물") + " " + Lang.T(spots ? "끄기" : "켜기"));
-        SetText(_yetButton, Lang.T("못 찾은 것") + " " + Lang.T(GameSettings.DiscoveryMapYet ? "끄기" : "켜기"));
-        SetText(_cityButton, Lang.T("도시") + " " + Lang.T(GameSettings.DiscoveryMapCities ? "끄기" : "켜기"));
-        SetText(_followButton, Lang.T("따라가기") + " " + Lang.T(GameSettings.LiveMapFollow ? "끄기" : "켜기"));
+        _spotsButton.IsChecked = spots;
+        _yetButton.IsChecked = GameSettings.DiscoveryMapYet;
+        _cityButton.IsChecked = GameSettings.DiscoveryMapCities;
+        _followButton.IsChecked = GameSettings.LiveMapFollow;
         if (_hoverButton != null)
         {
-            SetText(_hoverButton, Lang.T("칸 정보") + " " + Lang.T(GameSettings.LiveMapHover ? "끄기" : "켜기"));
+            _hoverButton.IsChecked = GameSettings.LiveMapHover;
             _hover.Visibility = GameSettings.LiveMapHover ? Visibility.Visible : Visibility.Collapsed;
         }
         if (_areasButton != null)
-            SetText(_areasButton, Lang.T("다른 발견물") + " " + Lang.T(_areaLayer.Visibility == Visibility.Visible ? "끄기" : "켜기"));
+            _areasButton.IsChecked = _areaLayer.Visibility == Visibility.Visible;
         if (_landButton != null) SetText(_landButton, Lang.T("자리") + ": " + Lang.T(_pickLand ? "육지" : "바다"));
 #if ANDROID
         if (_drawButton != null) SetText(_drawButton, Lang.T(_drawArmed ? "▶ 범위 그리기" : "범위 그리기"));
@@ -730,7 +823,7 @@ public sealed class LiveMapWindow : Window
         // 표식 — 찾은 것이 바뀌거나 도시가 서면 다시 찍는다.
         var cities = _src.Cities();
         var spots = _src.Spots();
-        string key = $"{cities.Count}|{spots.Count}|{spots.Count(s => s.Found)}|{parchment}";
+        string key = $"{cities.Count}|{spots.Count}|{spots.Count(s => s.Found)}|{parchment}|{_src.PeopleVersion?.Invoke()}";
         if (key != _marksKey)
         {
             _marksKey = key;
@@ -872,6 +965,7 @@ public sealed class LiveMapWindow : Window
                             IReadOnlyList<(string Name, double X, double Y, bool Found)> spots)
     {
         _pins.Clear();
+        _people.Clear();
         _cityLayer.Children.Clear();
         _yetLayer.Children.Clear();
         _spotLayer.Children.Clear();
@@ -883,8 +977,17 @@ public sealed class LiveMapWindow : Window
             Mark(_cityLayer, c.X, c.Y, c.Library ? 14 : 7, CityInk, c.Library ? $"{Lang.T(c.Name)} ({Lang.T("도서관")})" : Lang.T(c.Name), Lang.T(c.Name),
                  badge: c.Library ? Lang.T("도") : null);
             if ((_src.SailToCity != null || _src.CityPrices != null || (_src.CityLibrary != null && c.Library)) && !Picking)
-                AttachCityMenu(_pins[^1].Dot, _pins[^1].Tag, c.X, c.Y, c.Library);
+                AttachCityMenu(_pins[^1].Dot, _pins[^1].Tag, c.X, c.Y, c.Library, Lang.T(c.Name));
             if (_src.CityClick is { } click && !Picking) AttachCityClick(_pins[^1].Dot, _pins[^1].Tag, c.X, c.Y, click);
+            if (_src.CityPeople?.Invoke(c.X, c.Y) is var (sponsors, maids, market))
+            {
+                var marks = new List<(string Letter, string Tip)>();
+                if (sponsors.Length > 0) marks.Add(("스", $"{Lang.T("후원자")}: {string.Join(", ", sponsors)}"));
+                if (maids.Length > 0) marks.Add(("여", $"{Lang.T("여급")}: {string.Join(", ", maids)}"));
+                if (market) marks.Add(("시", Lang.T("시장")));
+                for (int i = 0; i < marks.Count; i++)
+                    People(c.X, c.Y, i, marks.Count, c.Library ? 14 : 7, marks[i].Letter, marks[i].Tip);
+            }
         }
         foreach (var s in spots)
             Mark(s.Found ? _spotLayer : _yetLayer, s.X, s.Y, 7, s.Found ? Found : Yet, Lang.T(s.Name), Lang.T(s.Name),
@@ -899,7 +1002,7 @@ public sealed class LiveMapWindow : Window
     /// 메뉴는 원본 스타일 단추 창(<see cref="GameUi.ContextMenuAt"/> — 시설 명령 창과 같은 띠 단추)으로 낸다(요청).
     /// 마지막 줄은 원본처럼 「취소」(회녹색)다. Esc · 오른쪽 단추로도 닫힌다.
     /// </remarks>
-    private void AttachCityMenu(FrameworkElement dot, TextBlock tag, double x, double y, bool library)
+    private void AttachCityMenu(FrameworkElement dot, TextBlock tag, double x, double y, bool library, string name)
     {
         void Open(object sender, MouseButtonEventArgs e)
         {
@@ -919,7 +1022,8 @@ public sealed class LiveMapWindow : Window
             if (library && GameSettings.LiveMapLibrary && _src.CityLibrary is { } books) rows.Add((Lang.T("도서관"), () => books(this, x, y)));
             if (rows.Count == 0) return;
             rows.Add((Lang.T("취소"), () => { }));
-            GameUi.ContextMenuAt(this, e.GetPosition(this), rows);
+            // 머리에 그 도시 이름을 얹는다 — 시설 명령 창처럼(요청).
+            GameUi.ContextMenuAt(this, e.GetPosition(this), rows, name);
         }
         dot.MouseRightButtonUp += Open;
         tag.MouseRightButtonUp += Open;
@@ -945,6 +1049,26 @@ public sealed class LiveMapWindow : Window
         tag.Cursor = Cursors.Hand;
         dot.Cursor = Cursors.Hand;
     }
+
+    /// <summary>도시 점 위에 「스」 · 「여」 작은 원을 얹는다 — 마우스를 올리면 누구인지 뜬다. 한 글자는 번역표를 안 거친다(「스」가 딴 뜻으로 올라 있다) — 일본어면 「ス」 · 「娘」.</summary>
+    private void People(double x, double y, int slot, int count, double citySize, string letter, string tip)
+    {
+        var dot = new System.Windows.Shapes.Ellipse { Fill = PeopleInk, Stroke = Brushes.Black, ToolTip = tip };
+        _cityLayer.Children.Add(dot);
+        var text = new TextBlock
+        {
+            Text = Lang.Current.Code == "ja" ? letter switch { "스" => "ス", "여" => "娘", _ => "市" } : letter, Foreground = Brushes.White, FontWeight = FontWeights.Bold, IsHitTestVisible = false,
+            TextAlignment = TextAlignment.Center,
+        };
+        _cityLayer.Children.Add(text);
+        _people.Add((dot, text, x, y, slot, count, citySize));
+    }
+
+    /// <summary>「스」 · 「여」 원의 색 — 도시 점(주황)과 갈리게 파랑.</summary>
+    private static readonly Brush PeopleInk = Frozen(Color.FromRgb(0x44, 0x72, 0xC4));
+
+    /// <summary>「스」 · 「여」 원의 크기(화면 점).</summary>
+    private const double PeopleSize = 11;
 
     private void Mark(Canvas layer, double x, double y, double size, Brush fill, string tip, string name, Brush? ink = null, string? badge = null)
     {
@@ -1084,6 +1208,22 @@ public sealed class LiveMapWindow : Window
             Canvas.SetLeft(tag, x + s / 2 + 2 / Z);
             Canvas.SetTop(tag, y - 8 / Z);
         }
+        // 「스」 · 「여」 — 도시 점 위 왼쪽 · 오른쪽에 붙인다(그림처럼 아래 점에 살짝 걸치게).
+        foreach (var (dot, text, x, y, slot, count, citySize) in _people)
+        {
+            double s = PeopleSize / Z, under = citySize / Z;
+            double cx = x + (slot - (count - 1) / 2.0) * s * 1.1, cy = y - under / 2 - s * 0.4;
+            dot.Width = dot.Height = s;
+            dot.StrokeThickness = 1 / Z;
+            Canvas.SetLeft(dot, cx - s / 2);
+            Canvas.SetTop(dot, cy - s / 2);
+            text.FontSize = 8 / Z;
+            text.Width = s;
+            text.LineHeight = s;
+            text.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
+            Canvas.SetLeft(text, cx - s / 2);
+            Canvas.SetTop(text, cy - s / 2);
+        }
 
         _pickBox.StrokeThickness = 2 / Z;
         foreach (var (box, tag, _, y1) in _areas)
@@ -1122,9 +1262,9 @@ public sealed class LiveMapWindow : Window
             return;
         }
         string where = _shipAt is { } me ? $"   ·   {Lang.T("내 위치")} {LatLon(me.X, me.Y)}" : "";
-        _status.Text = $"{Lang.T("배율")} x{Z:0.##}{where}   ·   " + Lang.T(CityPicking
-            ? "도시를 누르면 그 도시에서 비싸게 팔리는 교역품 · 휠 키우기·줄이기 · 끌어서 옮기기"
-            : "휠 키우기·줄이기 · 끌어서 옮기기 · 노랑 지나온 뱃길 · 하늘색 갈 길 · 파랑 내 위치");
+        // 휠 · 끌기 · 선 색깔 풀이는 보면 아는 것이라 적지 않는다(요청). 도시 고르기만 누르면 무엇이 나오는지 알린다.
+        _status.Text = $"{Lang.T("배율")} x{Z:0.##}{where}"
+                       + (CityPicking ? "   ·   " + Lang.T("도시를 누르면 그 도시에서 비싸게 팔리는 교역품") : "");
     }
 
     /// <summary>마우스를 올린 칸 — 좌표 · 바다/육지 · 가까운 도시.</summary>

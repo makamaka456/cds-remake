@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -189,18 +189,24 @@ public sealed class UserDiscoveryDialog : GameWindow
         {
             Margin = new Thickness(90, 0, 0, 6), Foreground = Brushes.DimGray, TextWrapping = TextWrapping.Wrap, Width = 720,
             HorizontalAlignment = HorizontalAlignment.Left,
-            Text = "한 줄에 하나 — 「부관: 제독！ 저기를 보십시오．」 · 「[그림]」 · 「[동영상]」 · 「[발견]」(뒤에 글을 붙이면 그 글로 알립니다, 비우면 「~을 발견했다！」)\n"
+            Text = "한 줄에 하나 — 「부관: 제독！ 저기를 보십시오．」 · 「아이누 촌장(남 123): 잘 오셨소．」(초상화를 붙인 화자 — 아래 「초상화 고르기…」로 보면서 고릅니다) · 「[그림]」 · 「[동영상]」 · 「[발견]」(뒤에 글을 붙이면 그 글로 알립니다, 비우면 「~을 발견했다！」)\n"
                    + "싸우려면 「[육상전] 인물 이름 상대 100~139 아군 70 그림 3」(아래 「육상전 넣기…」로 짓습니다) — 그 아래 줄은 이겼을 때,"
                    + " 「[놓쳤을 때]」 아래 줄은 졌을 때입니다. 놓치면 다음에 또 만나고, 「[게임 오버]」를 두면 게임이 끝납니다."
                    + " 「[아이템] 이름」은 아이템을 줍니다(아래 「아이템 넣기…」로 고릅니다). 「[그림]」 · 「[동영상]」은 위에서 올린 것을 띄웁니다."
                    + " 「[효과음] 번호」는 효과음을 냅니다(아래 「효과음 넣기…」로 들어 보고 고릅니다)."
+                   + " 「[날짜 경과] 5~9」는 미케네 발굴처럼 날짜를 넘깁니다(「5」면 5일, 「5~9」면 그 사이에서 굴립니다)."
                    + " 「(예제) 파르테논 신전」을 보세요.",
         });
         // 장면에 줄을 넣는 단추들 — 장면 칸 옆에 두면 창 밖으로 잘려 아래 줄에 둔다.
         _form.Children.Add(new StackPanel
         {
             Orientation = Orientation.Horizontal, Margin = new Thickness(90, 0, 0, 8),
-            Children = { Edit("아이템 넣기…", InsertItem), Edit("육상전 넣기…", InsertLand), Edit("효과음 넣기…", InsertSound) },
+            Children =
+            {
+                // 화자 초상화 — 커서 줄의 대사에 얼굴을 붙인다(인물 표에 없는 화자도 그 얼굴 · 이름으로 선다, 요청).
+                Edit("초상화 고르기…", () => { if (PortraitPickerDialog.ApplyToLine(this, _scene, _game?.Faces) is { } said) Tell(said); }),
+                Edit("아이템 넣기…", InsertItem), Edit("육상전 넣기…", InsertLand), Edit("효과음 넣기…", InsertSound), Edit("날짜 경과 넣기", InsertDays),
+            },
         });
         _share.Children.Add(Line("출처", _credit));
         _share.Children.Add(new TextBlock
@@ -505,7 +511,8 @@ public sealed class UserDiscoveryDialog : GameWindow
         // 효과음은 번호로 들고 「[효과음] 2 총격」처럼 라벨을 붙여 보인다.
         "sound" => UserDiscoveries.SoundPart(line.Text) is int part ? SoundPickerDialog.SceneLine(part) : $"[효과음] {line.Text}",
         "lose" => "[놓쳤을 때]",
-        _ => string.IsNullOrWhiteSpace(line.Speaker) ? line.Text : $"{line.Speaker}: {line.Text}",
+        "days" => $"[날짜 경과] {line.Text}",
+        _ => UserDiscoveries.SpokenText(line),
     };
 
     private List<UserDiscoveries.SceneLine> ParseScene(string text)
@@ -527,15 +534,14 @@ public sealed class UserDiscoveryDialog : GameWindow
                 lines.Add(new("item", null, ItemRef(s[5..].Trim())));
             }
             else if (s == "[게임 오버]") lines.Add(new("gameover"));
+            else if (s.StartsWith("[날짜 경과]")) lines.Add(new("days", null, s[7..].Trim()));
             else if (s.StartsWith("[효과음]"))
             {
                 // 라벨은 보이기만 하는 것 — 번호만 든다. 번호가 없으면 적은 그대로 두고 「저장」에서 알린다.
                 string what = s[5..].Trim();
                 lines.Add(new("sound", null, UserDiscoveries.SoundPart(what) is int part ? $"{part}" : what));
             }
-            else if (s.IndexOf(':') is var at and > 0 and <= 12 && !s[..at].Contains(' '))
-                lines.Add(new("say", s[..at].Trim(), s[(at + 1)..].Trim()));
-            else lines.Add(new("say", null, s));
+            else lines.Add(UserDiscoveries.ParseSpoken("say", s));
         }
         return lines;
     }
@@ -705,6 +711,11 @@ public sealed class UserDiscoveryDialog : GameWindow
             if (line.Kind == "sound" && UserDiscoveries.SoundPart(line.Text) == null)
             {
                 Tell($"「[효과음] {line.Text}」 — 효과음 번호는 0~{UserDiscoveries.SoundParts - 1} 입니다. 「효과음 넣기…」로 골라 주세요.");
+                return;
+            }
+            if (line.Kind == "days" && UserDiscoveries.DaysRange(line.Text) == null)
+            {
+                Tell($"「[날짜 경과] {line.Text}」 — 날수는 「5」 나 「5~9」 처럼 1~{UserDiscoveries.MaxDays} 사이로 적어 주세요.");
                 return;
             }
         }
@@ -924,10 +935,24 @@ public sealed class UserDiscoveryDialog : GameWindow
     private void InsertItemLine(string name)
     {
         string line = $"[아이템] {name}";
+        InsertSceneLine(line);
+        Tell($"장면에 「{line}」 을 넣었습니다 — 이긴 갈래 등 원하는 자리로 옮기고 「저장」을 눌러 주세요.");
+    }
+
+    /// <summary>「[날짜 경과] 5~9」 줄(미케네 발굴과 같은 날수)을 장면의 커서 자리 줄 뒤에 넣는다(요청).</summary>
+    private void InsertDays()
+    {
+        const string line = "[날짜 경과] 5~9";
+        InsertSceneLine(line);
+        Tell($"장면에 「{line}」 을 넣었습니다 — 날수를 고치고(「5」면 5일, 「5~9」면 그 사이에서 굴립니다) 「저장」을 눌러 주세요.");
+    }
+
+    /// <summary>한 줄을 장면의 커서 자리 줄 뒤에 넣는다.</summary>
+    private void InsertSceneLine(string line)
+    {
         int at = _scene.CaretIndex, end = _scene.Text.IndexOf('\n', Math.Min(at, _scene.Text.Length));
         if (end < 0) _scene.Text = _scene.Text.TrimEnd('\n') + (_scene.Text.Length > 0 ? "\n" : "") + line;
         else _scene.Text = _scene.Text.Insert(end + 1, line + "\n");
-        Tell($"장면에 「{line}」 을 넣었습니다 — 이긴 갈래 등 원하는 자리로 옮기고 「저장」을 눌러 주세요.");
     }
 
     /// <summary>
@@ -1137,7 +1162,7 @@ public sealed class UserDiscoveryDialog : GameWindow
     /// <summary>「아이템」 탭 — 왼쪽은 지어 둔 아이템, 오른쪽은 고른 아이템의 칸과 그림.</summary>
     private UIElement ItemPage()
     {
-        foreach (string name in ItemTable.CategoryNames) _itemCategory.Items.Add(name);
+        foreach (string name in ItemTable.ShownCategories) _itemCategory.Items.Add(name);   // 교역품 · 미술품 · 지도 · 서적 · 유물을 나눠 보인다
         foreach (string name in UserItems.BackdropNames) _itemBackdrop.Items.Add(name);
         _itemBackdrop.SelectedIndex = UserItems.BackdropParchment;
         _itemBackdrop.SelectionChanged += (_, _) => ShowItemBackdrop();
@@ -1233,7 +1258,7 @@ public sealed class UserDiscoveryDialog : GameWindow
         }
         var e = l.Entry;
         _itemName.Text = e.Name;
-        _itemCategory.SelectedIndex = Math.Clamp(e.Category, 0, _itemCategory.Items.Count - 1);
+        _itemCategory.SelectedIndex = Math.Clamp(ItemTable.ShownIndex(e.Category, e.Sub), 0, _itemCategory.Items.Count - 1);
         _itemBackdrop.SelectedIndex = Math.Clamp(e.Backdrop, 0, _itemBackdrop.Items.Count - 1);
         _itemBuy.Text = $"{e.BuyList}";
         _itemSell.Text = $"{e.SellList}";
@@ -1289,9 +1314,10 @@ public sealed class UserDiscoveryDialog : GameWindow
         if (name.Length == 0) { Tell("아이템 이름이 비었습니다."); return; }
         if (!UniqueItemName(name, e.Uuid)) { Tell($"「{name}」 은 이미 있는 아이템 이름입니다 — 장면에서 이름으로 찾으니 다른 이름을 지어 주세요."); return; }
         if (N(_itemBuy, "살 때 값") is not { } buy || N(_itemSell, "팔 때 값") is not { } sell || N(_itemEffect, "효과") is not { } effect) return;
+        var (category, sub) = ItemTable.FromShown(Math.Max(0, _itemCategory.SelectedIndex));
         var made = e with
         {
-            Name = name, Category = Math.Max(0, _itemCategory.SelectedIndex), BuyList = Math.Max(0, buy), SellList = Math.Max(0, sell),
+            Name = name, Category = category, Sub = sub, BuyList = Math.Max(0, buy), SellList = Math.Max(0, sell),
             Effect = effect, Description = _itemDescription.Text.Trim(), Author = _itemAuthor.Text.Trim(),
             Backdrop = Math.Max(0, _itemBackdrop.SelectedIndex),
         };

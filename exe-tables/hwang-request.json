@@ -1,0 +1,368 @@
+{
+  "Stamp": "손으로 지음",
+  "Data": {
+    "Parts": [
+      {
+        "Index": 0,
+        "Step": 0,
+        "Slots": [
+          {
+            "Condition": 0,
+            "Body": 1
+          }
+        ],
+        "Chunks": [
+          [
+            {
+              "OpCode": "17 08",
+              "Call": "InCity",
+              "Args": {
+                "City": 190
+              },
+              "Note": "도시 조건: 190(한양) — 나선 사건이면 나선 도시"
+            },
+            {
+              "OpCode": "17 10",
+              "Call": "InBuilding",
+              "Args": {
+                "Building": 4
+              },
+              "Note": "건물 조건: 4(술집)"
+            },
+            {
+              "OpCode": "1B 16",
+              "Call": "YearAtLeast",
+              "Args": {
+                "Year": 1500
+              },
+              "Note": "연도 >= 1500"
+            },
+            {
+              "OpCode": "39 16",
+              "Call": "YearAtMost",
+              "Args": {
+                "Year": 1518
+              },
+              "Note": "연도 <= 1518 — 황형이 물러나기 전"
+            },
+            {
+              "OpCode": "FF",
+              "Call": "End",
+              "Note": "덩이/갈래 끝"
+            }
+          ],
+          [
+            {
+              "OpCode": "00 0A",
+              "Call": "Say",
+              "Args": {
+                "Person": 288,
+                "Text": "제독， 잠시만요． 저기 창가에 앉아 계신 분이 황형 장군이십니다． 조정에서도 이름난 무장이시지요．"
+              }
+            },
+            {
+              "OpCode": "00 0A",
+              "Call": "Say",
+              "Args": {
+                "Person": 288,
+                "Text": "요즘 남해안을 노략질하는 왜구 때문에 시름이 깊으십니다． 장군께서 제독께 청하실 일이 있다고 하십니다．"
+              }
+            },
+            {
+              "OpCode": "00 0A",
+              "Call": "Say",
+              "Args": {
+                "Person": 286,
+                "Text": "제독， 잠시 이 사람의 이야기를 들어 주시겠소？ 근래 남해안 포구마다 왜구가 들끓어 백성들이 시달리고 있소．"
+              }
+            },
+            {
+              "OpCode": "00 0A",
+              "Call": "Say",
+              "Args": {
+                "Person": 286,
+                "Text": "왜구 두목의 배가 한양 앞바다까지 올라와 노략질을 한다 하오． 조정의 수군만으로는 손이 모자라오．"
+              }
+            },
+            {
+              "OpCode": "0B 0A",
+              "Call": "AskYesNo",
+              "Args": {
+                "Person": 286,
+                "Text": "<제독>， 그대의 함대로 왜구 토벌을 도와주겠소？"
+              }
+            },
+            {
+              "OpCode": "43 45",
+              "GotoIf": {
+                "Call": "ResultFalse"
+              },
+              "Target": "L_NO",
+              "Note": "결과 거짓 시 이동"
+            },
+            {
+              "OpCode": "00 0A",
+              "Call": "Say",
+              "Args": {
+                "Person": 286,
+                "Text": "고맙소！ 놈들은 배가 항구를 나서기만 기다리고 있소． 한양에서 출항하면 곧 마주칠 것이오．"
+              }
+            },
+            {
+              "OpCode": "06",
+              "Call": "AdvanceStep",
+              "Note": "다음 단계"
+            },
+            {
+              "OpCode": "FF",
+              "Call": "End",
+              "Note": "덩이/갈래 끝"
+            },
+            {
+              "OpCode": "00 0A",
+              "Call": "Say",
+              "Args": {
+                "Person": 286,
+                "Text": "그렇소…… 마음이 바뀌거든 이 주점으로 다시 찾아와 주시오．"
+              },
+              "Label": "L_NO"
+            },
+            {
+              "OpCode": "FF",
+              "Call": "End",
+              "Note": "덩이/갈래 끝"
+            }
+          ]
+        ]
+      },
+      {
+        "Index": 1,
+        "Step": 1,
+        "Slots": [
+          {
+            "Condition": 0,
+            "Body": 1
+          },
+          {
+            "Condition": 2,
+            "Body": 3
+          }
+        ],
+        "Chunks": [
+          [
+            {
+              "OpCode": "17 08",
+              "Call": "InCity",
+              "Args": {
+                "City": 190
+              },
+              "Note": "도시 조건: 190(한양) — 나선 사건이면 나선 도시"
+            },
+            {
+              "OpCode": "5F",
+              "Call": "LeftCityBySea",
+              "Note": "배로 도시를 나섰다"
+            },
+            {
+              "OpCode": "FF",
+              "Call": "End",
+              "Note": "덩이/갈래 끝"
+            }
+          ],
+          [
+            {
+              "OpCode": "00 0A",
+              "Call": "Say",
+              "Args": {
+                "Speaker": "부관",
+                "Text": "제독！ 왜구 함대입니다！ 놈들이 이쪽으로 다가옵니다！"
+              }
+            },
+            {
+              "OpCode": "0D 0D",
+              "Call": "SeaBattle",
+              "Args": {
+                "Person": 208
+              },
+              "Note": "해전 — 왜구 두목의 함대(인물 208)"
+            },
+            {
+              "OpCode": "43 47",
+              "GotoIf": {
+                "Call": "Result"
+              },
+              "Target": "L_WIN",
+              "Note": "결과 참 시 이동"
+            },
+            {
+              "OpCode": "00 0A",
+              "Call": "Say",
+              "Args": {
+                "Speaker": "부관",
+                "Text": "놈들의 기세가 만만치 않습니다． 함대를 정비해 다시 출항합시다．"
+              }
+            },
+            {
+              "OpCode": "FF",
+              "Call": "End",
+              "Note": "덩이/갈래 끝"
+            },
+            {
+              "OpCode": "00 0A",
+              "Call": "Say",
+              "Args": {
+                "Speaker": "부관",
+                "Text": "왜구 두목의 배를 바다에 가라앉혔습니다！ 한양 주점의 황형 님께 알리러 갑시다．"
+              },
+              "Label": "L_WIN"
+            },
+            {
+              "OpCode": "06",
+              "Call": "AdvanceStep",
+              "Note": "다음 단계"
+            },
+            {
+              "OpCode": "FF",
+              "Call": "End",
+              "Note": "덩이/갈래 끝"
+            }
+          ],
+          [
+            {
+              "OpCode": "17 08",
+              "Call": "InCity",
+              "Args": {
+                "City": 190
+              },
+              "Note": "도시 조건: 190(한양) — 나선 사건이면 나선 도시"
+            },
+            {
+              "OpCode": "17 10",
+              "Call": "InBuilding",
+              "Args": {
+                "Building": 4
+              },
+              "Note": "건물 조건: 4(술집)"
+            },
+            {
+              "OpCode": "FF",
+              "Call": "End",
+              "Note": "덩이/갈래 끝"
+            }
+          ],
+          [
+            {
+              "OpCode": "00 0A",
+              "Call": "Say",
+              "Args": {
+                "Person": 286,
+                "Text": "왜구 두목은 아직 한양 앞바다를 맴돌고 있소． 한양에서 출항하면 놈들과 마주칠 것이오．"
+              }
+            },
+            {
+              "OpCode": "FF",
+              "Call": "End",
+              "Note": "덩이/갈래 끝"
+            }
+          ]
+        ]
+      },
+      {
+        "Index": 2,
+        "Step": 2,
+        "Slots": [
+          {
+            "Condition": 0,
+            "Body": 1
+          }
+        ],
+        "Chunks": [
+          [
+            {
+              "OpCode": "17 08",
+              "Call": "InCity",
+              "Args": {
+                "City": 190
+              },
+              "Note": "도시 조건: 190(한양) — 나선 사건이면 나선 도시"
+            },
+            {
+              "OpCode": "17 10",
+              "Call": "InBuilding",
+              "Args": {
+                "Building": 4
+              },
+              "Note": "건물 조건: 4(술집)"
+            },
+            {
+              "OpCode": "FF",
+              "Call": "End",
+              "Note": "덩이/갈래 끝"
+            }
+          ],
+          [
+            {
+              "OpCode": "00 0A",
+              "Call": "Say",
+              "Args": {
+                "Person": 286,
+                "Text": "<제독>！ 소식 들었소！ 왜구 두목의 배를 바다에 가라앉혔다지요！"
+              }
+            },
+            {
+              "OpCode": "0E 03",
+              "Call": "PlaySound",
+              "Args": {
+                "Id": 77
+              },
+              "Note": "음원 재생: 승리"
+            },
+            {
+              "OpCode": "00 0A",
+              "Call": "Say",
+              "Args": {
+                "Person": 286,
+                "Text": "남해안 백성들이 한시름 놓게 되었소． 이 은혜는 잊지 않겠소．"
+              }
+            },
+            {
+              "OpCode": "00 0A",
+              "Call": "Say",
+              "Args": {
+                "Person": 286,
+                "Text": "그대가 다시 바다로 나간다면 이 황형도 함께하고 싶소． 언제든 불러 주시오．"
+              }
+            },
+            {
+              "OpCode": "77 0D",
+              "Call": "SetHireable",
+              "Args": {
+                "Person": 286
+              },
+              "Note": "대화만 → 고용 가능(원본에 없는 명령)"
+            },
+            {
+              "OpCode": "19 1C",
+              "Call": "AddStat",
+              "Args": {
+                "Stat": 17,
+                "StatName": "명성",
+                "Value": {
+                  "Const": 300
+                }
+              },
+              "Note": "명성 + 300"
+            },
+            {
+              "OpCode": "04 4D",
+              "Call": "EndEventCompletely",
+              "Note": "이벤트 완전 종료"
+            }
+          ]
+        ]
+      }
+    ]
+  },
+  "Source": "황형의 부탁 — 원본에 없는 전역 대본(1500~1518년 한양 술집의 황형이 왜구 토벌을 청하고, 한양에서 출항하면 왜구 함대와 해전, 이기고 돌아오면 고용할 수 있게 된다)",
+  "Version": 15
+}

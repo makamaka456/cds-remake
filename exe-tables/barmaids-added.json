@@ -1,0 +1,38 @@
+{
+  "Stamp": "손으로 더함",
+  "Source": "더한 여급",
+  "Version": 2,
+  "Data": {
+    "Barmaids": [
+      {
+        "Id": 127,
+        "Name": "선금",
+        "City": 190,
+        "Face": 9002,
+        "Zodiac": 3,
+        "Blood": 0,
+        "Fortune": 9,
+        "Personality": 6,
+        "Tongues": 8192,
+        "Year": 1500,
+        "Age": -5,
+        "Body": 9013
+      },
+      {
+        "Id": 128,
+        "Name": "시티",
+        "City": 160,
+        "Face": 9003,
+        "Zodiac": 7,
+        "Blood": 1,
+        "Fortune": 4,
+        "Personality": 1,
+        "Tongues": 4130,
+        "Year": 1528,
+        "Age": -33,
+        "Body": -1,
+        "Replaces": 107
+      }
+    ]
+  }
+}

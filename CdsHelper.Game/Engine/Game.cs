@@ -41,8 +41,11 @@ public sealed class Game
         // 고르는 둘 밖의 나라(시나리오의 주인공)는 나라 표에서 이름을 찾는다.
         Player.NationNameOf = id => Nations?.Find(id)?.Name;
         // 부하 나이 — 표의 나이는 표를 구운 해의 것이라 해로 셈한다. 해를 모르는 표는 적어 둔 나이를 쓴다.
-        Player.MateAgeOf = (name, year) =>
-            World is { Table.Year: > 0 } world && world.People.FirstOrDefault(r => r.Name == name) is { } row
+        // 인물 번호로 찾는다 — 번호를 모르는 옛 자료만 이름으로.
+        Player.MateAgeOf = (who, year) =>
+            World is { Table.Year: > 0 } world
+            && (who.Person >= 0 ? world.People.FirstOrDefault(r => r.Id == who.Person)
+                                : world.People.FirstOrDefault(r => r.Name == who.Name)) is { } row
                 ? world.Table.AgeOn(row, year) : null;
     }
 
@@ -747,7 +750,11 @@ public sealed class Game
             // 술집 일기토에서 처형한 옛 제독이 불러올 때마다 여관에 다시 앉았다. 행적 되짚기도 그 사람은 건너뛴다.
             var player = Player;
             foreach (var row in _world.People)
+            {
                 if (player.Executed.Contains(row.Id)) row.Appear = 0;
+                // 대본(77 0D)이 고용 가능으로 바꾼 사람 — 부탁을 들어준 보답이다.
+                if (player.HireUnlocked.Contains(row.Name)) row.Hire = PersonTable.Hireable;
+            }
             if (_world.Replay is { } replay)
             {
                 replay.Gone = id => player.Executed.Contains(id);
@@ -791,6 +798,52 @@ public sealed class Game
     /// 원본도 번호만 넘긴다. 인물 밑표가 얼굴 번호(<c>+0x08</c>)와 여자 얼굴인지(<c>+0x0C</c>)를 같이 들고 있어,
     /// 대사 창(<c>0x00478280</c>)이 둘을 함께 읽어 <c>MALE.CDS</c> · <c>FEMALE.CDS</c> 를 가른다.
     /// </remarks>
+    /// <summary>
+    /// 그 자리 부하의 인물 줄 — <b>인물 번호로</b> 찾는다(요청 — 이름은 번역 · 고친 이름 · 같은 이름에 어긋난다).
+    /// 번호를 모르는 자리(옛 세이브)만 이름으로 물러선다. 비었으면 null.
+    /// </summary>
+    public PersonTable.Row? MateRow(int slot)
+    {
+        string name = Player.MateAt(slot);
+        if (name.Length == 0) return null;
+        int id = Player.MateIdAt(slot);
+        if (id >= 0)
+            return World?.People.FirstOrDefault(r => r.Id == id) ?? PersonTable.Open().Find(id);
+        return World?.People.FirstOrDefault(r => r.Name == name) ?? PersonTable.Open().FindByName(name);
+    }
+
+    /// <summary>함대에 탄 부하들의 인물 줄(빈 자리는 빼고) — 언어 · 기능을 견줄 때 쓴다.</summary>
+    public List<PersonTable.Row> MateRows() =>
+        [.. Enumerable.Range(0, Player.MaxMates).Select(MateRow).OfType<PersonTable.Row>()];
+
+    /// <summary>
+    /// 번호가 없는 부하 자리를 이름으로 한 번 찾아 채운다 — 인물 번호 칸이 없던 옛 세이브를 불러왔을 때다.
+    /// </summary>
+    public void FillMateIds()
+    {
+        var table = PersonTable.Open();
+        for (int slot = 0; slot < Player.MaxMates; slot++)
+        {
+            string name = Player.MateAt(slot);
+            if (name.Length == 0 || Player.MateIdAt(slot) >= 0) continue;
+            if (table.FindByName(name) is { } row) Player.SetMate(slot, name, row.Id);
+        }
+    }
+
+    /// <summary>
+    /// 그 도시 사람들이 쓰는 말(언어 번호) — 지금 다스리는 나라의 말과 <b>처음 나라</b>(도시 표)의 말. 남의 땅이 되어도 고장 사람은
+    /// 제 말을 쓴다(제보 — 제노바 땅이 된 항주에서 중국어 3 인데 로망스어로만 쳐서 대사가 뭉개졌다). 원본은 다스리는 나라의 말만 본다.
+    /// </summary>
+    public List<int> CityLanguages(int city)
+    {
+        var langs = new List<int>(2);
+        if (CityRows is not { } rows || Nations is not { } nations) return langs;
+        foreach (int nation in new[] { rows.NationOf(city), rows.StartNationOf(city) })
+            if (nations.Find(nation)?.Language is int lang && lang >= 0 && lang < Skill.Languages.Length && !langs.Contains(lang))
+                langs.Add(lang);
+        return langs;
+    }
+
     public uint[]? PersonFace(int id) =>
         PersonTemplates?.Find(id) is { } t ? Faces?.TryGetBgra(t.Face, t.Female) : null;
 
@@ -812,9 +865,20 @@ public sealed class Game
     public uint[]? MateFace(in Player.MateInfo who)
     {
         if (who.Face is < 0 or >= 0xFFFF) return null;
-        string name = who.Name;
-        bool female = World?.People.FirstOrDefault(r => r.Name == name)?.Female == true;
+        bool female = PersonRowOf(who)?.Female == true;
         return Faces?.TryGetBgra(who.Face, female);
+    }
+
+    /// <summary>
+    /// 부하 자료의 인물 줄 — 인물 번호(<see cref="Player.MateInfo.Person"/>)로 찾고, 번호를 모르는 옛 자료만 이름으로 찾는다.
+    /// </summary>
+    public PersonTable.Row? PersonRowOf(in Player.MateInfo who)
+    {
+        int id = who.Person;
+        string name = who.Name;
+        return id >= 0
+            ? World?.People.FirstOrDefault(r => r.Id == id) ?? PersonTable.Open().Find(id)
+            : World?.People.FirstOrDefault(r => r.Name == name) ?? PersonTable.Open().FindByName(name);
     }
 
     /// <summary>
@@ -832,8 +896,7 @@ public sealed class Game
     {
         get
         {
-            string mate = Player.MateAt(0);
-            if (mate.Length > 0 && MateInfo(mate) is { } who && MateFace(who) is { } face)
+            if (MateInfoAt(0) is { } who && MateFace(who) is { } face)
                 return face;
             return Faces?.TryGetBgra(SailorFace, female: false);
         }
@@ -875,8 +938,25 @@ public sealed class Game
         return TavernRoster.PersonOf(row, world.Table.AgeOn(row, Player.Date.Year));
     }
 
+    /// <summary>
+    /// 그 자리 부하의 자료 — 자리의 <b>인물 번호로</b> 찾는다. 적어 둔 것이 없으면 인물 표에서 베껴 적어 둔다. 비었으면 null.
+    /// </summary>
+    public Player.MateInfo? MateInfoAt(int slot)
+    {
+        if (Player.MateAt(slot).Length == 0) return null;
+        if (Player.MateInfoAt(slot) is { } mine) return mine;
+        if (MateRow(slot) is not { } row || World is not { } world) return null;
+
+        var filled = Town.Tavern.MateInfoOf(TavernRoster.PersonOf(row, world.Table.AgeOn(row, Player.Date.Year)));
+        Player.RememberMate(filled);
+        return filled;
+    }
+
     public Player.MateInfo? MateInfo(string name)
     {
+        // 부하 자리에 앉은 이름이면 자리의 번호로 찾는다.
+        for (int slot = 0; slot < Player.MaxMates; slot++)
+            if (Player.MateAt(slot) == name && name.Length > 0) return MateInfoAt(slot);
         if (Player.MateInfoOf(name) is { } mine) return mine;
         if (FindPerson(name) is not { } person) return null;
 
@@ -948,6 +1028,26 @@ public sealed class Game
 
     /// <summary>그 도시의 이름. 표에 없으면 번호로 물러선다.</summary>
     public string CityName(int city) => CityTable.NameOf(city);
+
+    /// <summary>
+    /// 함대가 내건 나라 — 계약 중이면 <b>후원자의 나라</b>, 아니면 주인공 국적이다(원본 <c>0x005B394C</c>).
+    /// </summary>
+    /// <remarks>
+    /// 원본은 계약을 맺을 때(<c>0x004ADF81</c>) 이 칸을 후원자 vtbl+0x14(<c>0x004AD770</c> — 후원자 표 <c>+0x0C</c> 국적)로
+    /// 바꾸고, 계약이 끝나면(<c>0x0044EE7F</c> · <c>0x00477084</c>) 제독 국적으로 되돌린다. 값이 −1 이면 안 바꾼다.
+    /// 이 칸을 보는 곳은 셋이다 — 토르데시야스 조약 판정(<c>0x00469880</c>), 조약 문지기 대사의 「○○의 함대」
+    /// (<c>0x0046A6C0</c> 이 <c>0x005B3928+0x24</c> 의 나라 이름을 쓴다), 공략한 도시를 넘겨받는 나라(<c>0x004689CE</c>).
+    /// 그래서 에스파니아 주인공이 포르투갈 후원자와 계약하면 1494년 뒤에도 포르투갈 항구에 들어가고 에스파니아 항구가 막히며,
+    /// 그동안 공략한 도시는 포르투갈령이 된다.
+    /// </remarks>
+    public int FlagNation =>
+        Player.Contract is { } deal && Sponsors?.FindByName(deal.Sponsor) is { Nation: >= 0 } patron
+            ? patron.Nation : Player.Nation;
+
+    /// <summary><see cref="FlagNation"/> 의 이름.</summary>
+    public string FlagNationName =>
+        FlagNation == Player.Nation ? Player.NationName
+        : Nations?.Find(FlagNation)?.Name is { Length: > 0 } name ? name : Player.NationName;
 
     /// <summary>
     /// 화면을 닫을 때 부른다 — 소리를 끄고, 20MB 짜리 도시 그림을 놓는다.

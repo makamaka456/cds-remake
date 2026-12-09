@@ -480,9 +480,9 @@ public sealed class CityPicView : Window, ITownScreen, IGateStage
 
         // 부하 가운데 그 말을 더 잘 아는 사람이 있으면 그 사람이 옮겨 준다(0x00492F47 → 0x0047CD20) —
         // 그 사람 수준으로 뭉갠 글을 그 얼굴로 「[%s]라고 말하고 있는 것 같습니다.」(0x0053BDE8) 한다.
-        if (language >= 0 && BestTongue(language) is var (name, level) && level > mine)
+        if (language >= 0 && BestTongue(language) is var (slot, level) && level > mine)
         {
-            var who = _game.MateInfo(name);
+            var who = _game.MateInfoAt(slot);
             var face = who is { } m ? _game.MateFace(m) : null;
             TalkDialog.Say(this, face, "",
                            $"[{StrangerTalk.Garble(words, level, _random)}]라고 말하고 있는 것 같습니다.");
@@ -499,9 +499,8 @@ public sealed class CityPicView : Window, ITownScreen, IGateStage
     /// </summary>
     private Engine.Town.KeeperTongue.Listener KeeperListener(uint teach)
     {
-        var spoken = new List<int>();
-        int nationLanguage = _game.Nations?.Find(_game.CityRows?.NationOf(_cityId) ?? -1)?.Language ?? -1;
-        if (nationLanguage >= 0 && nationLanguage < Skill.Languages.Length) spoken.Add(nationLanguage);
+        // 다스리는 나라의 말과 처음 나라의 말(남의 땅이 되어도 고장 사람은 제 말을 쓴다).
+        var spoken = _game.CityLanguages(_cityId);
         for (int i = 0; i < Skill.Languages.Length; i++)
             if ((teach >> (CityBuildingTable.SkillCount + i) & 1) != 0 && !spoken.Contains(i)) spoken.Add(i);
         // 말을 모르는 나라(원주민 마을 따위)면 다 알아듣는 것으로 둔다.
@@ -510,13 +509,12 @@ public sealed class CityPicView : Window, ITownScreen, IGateStage
         int mine = spoken.Max(i => _player.SpeaksOf(Skill.Languages[i]));
         uint[]? relayer = null;
         int best = mine;
-        if (_game.World?.People is { } people)
+        if (_game.World != null)
             foreach (int slot in Engine.Town.KeeperTongue.RelaySlots)   // 부관 · 통역(모드면 아무 자리나)
             {
-                string mate = _player.MateAt(slot);
-                if (mate.Length == 0 || people.FirstOrDefault(r => r.Name == mate) is not { } row) continue;
+                if (_game.MateRow(slot) is not { } row) continue;   // 인물 번호로
                 int level = spoken.Max(i => i < row.Languages.Length ? row.Languages[i] : 0);
-                if (level <= best || _game.MateInfo(mate) is not { } who) continue;
+                if (level <= best || _game.MateInfoAt(slot) is not { } who) continue;
                 best = level;
                 relayer = _game.MateFace(who);
             }
@@ -524,19 +522,17 @@ public sealed class CityPicView : Window, ITownScreen, IGateStage
     }
 
     /// <summary>그 말을 가장 잘 아는 부하와 그 수준(<c>0x0047CD20</c>). 아무도 없으면 빈 이름에 0 이다.</summary>
-    private (string Name, int Level) BestTongue(int language)
+    private (int Slot, int Level) BestTongue(int language)
     {
-        string best = "";
+        int best = -1;
         int level = 0;
-        if (_game.World?.People is not { } people) return (best, level);
+        if (_game.World == null) return (best, level);
 
         for (int slot = 0; slot < Player.MaxMates; slot++)
         {
-            string mate = _player.MateAt(slot);
-            if (mate.Length == 0) continue;
-            if (people.FirstOrDefault(r => r.Name == mate) is not { } row) continue;
+            if (_game.MateRow(slot) is not { } row) continue;   // 인물 번호로
             if (language >= row.Languages.Length || row.Languages[language] <= level) continue;
-            best = mate;
+            best = slot;
             level = row.Languages[language];
         }
         return (best, level);
@@ -1586,7 +1582,9 @@ public sealed class CityPicView : Window, ITownScreen, IGateStage
 
         // 술집 손님처럼 <b>작은 전신 그림</b>으로 선다 — 그 여급이 제 마을 술집에 서던 그림 그대로다
         // (그 마을 문화권 여자 가운데 마을 · 여급 번호로 고른 한 장, TavernGuests.MaidArt). 그림을 못 읽으면 얼굴로 물러선다.
-        if (_game.Guests?.MaidArt(_game.CultureOf(her.City), TavernGuests.MaidSeed(her.City, her.Id)) is { } art
+        // 개발 창 「여급」 탭에서 씌운 전신 그림이 먼저다(요청 — 버그 리포트 #86).
+        if ((_game.Guests?.ArtOrCustom(BarmaidTable.BodyOf(her), female: true)
+             ?? _game.Guests?.MaidArt(_game.CultureOf(her.City), TavernGuests.MaidSeed(her.City, her.Id))) is { } art
             && _game.Guests.TryGetBgra(art) is { } body)
             return [new(body, art.Width, art.Height, _player.Spouse, TalkToWife)];
 
@@ -2205,7 +2203,9 @@ public sealed class CityPicView : Window, ITownScreen, IGateStage
 
     /// <summary>이 마을 술집·여관에 앉은 사람들 — 말을 거는 일은 사람 쪽이 든다.</summary>
     private TavernMenu Guests => _guests ??=
-        new TavernMenu(this, _game, _cityId, _culture, _cultureNo, HideMenu, CloseMenu);
+        new TavernMenu(this, _game, _cityId, _culture, _cultureNo, HideMenu, CloseMenu,
+                       // 모드 「여급 보고 대행」 — 계약 도시로 지은 후원자 차림.
+                       () => PatronMenu.ForContract(this, _game, Menu, _cityMenu, _cityTrack, _cultureNo));
 
     /// <summary>
     /// 손님과 이야기하는 동안 시설 명령 창을 감춘다.
@@ -2324,7 +2324,24 @@ public sealed class CityPicView : Window, ITownScreen, IGateStage
     private List<DrinkTable.Drink>? _drinks;
 
     /// <summary>술집 명령 창에 적을 술 이름들.</summary>
-    private List<string> DrinkNames => [.. Drinks.Select(DrinkNameOf)];
+    /// <remarks>
+    /// 겉모습 이름이 겹치면(남중국의 노주 · 소주가 둘 다 「투명한 술」) 값을 붙여 가른다(제보 — 같은 줄이 둘 떠서 둘째를 눌러도 첫째 술이 나왔다).
+    /// </remarks>
+    private const string DrinkPriced = "{0} ({1}닢)";
+
+    private List<string> DrinkNames
+    {
+        get
+        {
+            var names = Drinks.Select(DrinkNameOf).ToList();
+            var shown = new List<string>(names.Count);
+            for (int i = 0; i < names.Count; i++)
+                shown.Add(names.Count(n => n == names[i]) > 1
+                    ? string.Format(Lang.T(DrinkPriced), names[i], Math.Max(_game.Rates.Of(_cityId) * Drinks[i].Price / 100, 1))
+                    : names[i]);
+            return shown;
+        }
+    }
 
     /// <summary>
     /// 술 줄에 적을 이름. 그 고장 말을 둘 이상 알아야 진짜 이름이 나온다 —
@@ -2347,19 +2364,28 @@ public sealed class CityPicView : Window, ITownScreen, IGateStage
     {
         get
         {
-            if (_game.CityRows is not { } rows || _game.Nations is not { } nations) return 0;
-            if (nations.Find(rows.NationOf(_cityId)) is not { } nation) return 0;
-            return nation.Language >= 0 && nation.Language < Skill.Languages.Length
-                ? _player.SpeaksOf(Skill.Languages[nation.Language])
-                : 0;
+            var langs = _game.CityLanguages(_cityId);
+            return langs.Count == 0 ? 0 : langs.Max(l => _player.SpeaksOf(Skill.Languages[l]));
         }
     }
 
     /// <summary>그 줄이 술이면 어느 술인지. 아니면 null.</summary>
     private DrinkTable.Drink? DrinkAt(string item)
     {
-        foreach (var drink in Drinks)
-            if (DrinkNameOf(drink) == item) return drink;
+        // 줄 차례로 찾는다 — 겉모습 이름이 겹쳐도 그 줄의 술이다.
+        int at = DrinkNames.IndexOf(item);
+        if (at >= 0 && at < Drinks.Count) return Drinks[at];
+        // 차림표를 지을 때와 누를 때 말 수준이 달라질 수 있다(제보 — 라호르 「흰 술」을 눌러도 안 마셔졌다). 차림표는 주인 말 셈이
+        // 걸리기 전에 도시 말로 지어 겉모습 이름이 섰는데, 누를 때는 주인이 가르치는 말까지 쳐서 진짜 이름으로 찾았다.
+        // 진짜 이름 · 겉모습 이름(값이 붙은 것 포함) 어느 쪽이든 받는다.
+        for (int i = 0; i < Drinks.Count; i++)
+        {
+            var d = Drinks[i];
+            foreach (string name in new[] { d.Name, d.Alias })
+                if (item == name || item.StartsWith(name + " (", StringComparison.Ordinal)
+                    || item == Lang.T(name) || item.StartsWith(Lang.T(name), StringComparison.Ordinal) && item.Contains('（'))
+                    return d;
+        }
         return null;
     }
 
@@ -2504,7 +2530,9 @@ public sealed class CityPicView : Window, ITownScreen, IGateStage
     internal bool SailNow()
     {
         if (!CanSailOut) return false;
-        CloseMenu();
+        // 시설 창을 먼저 닫지 않는다(제보 — 항구를 연 채 세계지도에서 자동이동하면 출항 없이 항구만 닫혔다). 창은 접히는 연출 뒤에
+        // 닫히는데, 그동안 관문 물음창(보급 · 선원 모자람)이 그 창을 주인으로 떠서 함께 닫히며 「아니오」로 끝났다.
+        // 떠나면 도시 화면이 닫히며 시설 창도 따라 닫힌다.
         return Sail(sure: true);
     }
 

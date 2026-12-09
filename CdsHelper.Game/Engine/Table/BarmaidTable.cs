@@ -98,9 +98,14 @@ public sealed class BarmaidTable
     /// 1480 년의 나이(표 <c>+0x08</c>, 음수면 아직 안 태어났다). 술집에 서는지가 이것으로 갈린다(<see cref="Works"/>).
     /// 이 칸이 없던 JSON 이면 <see cref="NoAge"/> 이고 <see cref="Year"/> 에서 어림한다.
     /// </param>
+    /// <param name="Replaces">
+    /// 뒤를 잇는 앞사람의 번호(원본에 없는 칸, 없으면 −1). 앞사람이 제독의 아내가 되거나 마을을 떠나 술집을 비우면, 제 나이와
+    /// 상관없이 그해부터 대신 선다(<see cref="Working"/>) — 말라카의 루키아와 시티(요청).
+    /// </param>
     public readonly record struct Barmaid(
         int Id, string Name, int City, int Face, int Zodiac, int Blood,
-        int Fortune, int Personality, int Tongues, int Year, int Age = NoAge)
+        int Fortune, int Personality, int Tongues, int Year, int Age = NoAge, int Body = -1,
+        int Replaces = -1)
     {
         /// <summary>그해의 나이(<c>0x00479770</c> = 표 <c>+0x08</c> + 지금 해 - 1480).</summary>
         public int AgeIn(int year) => (Age == NoAge ? WorkFrom - (Year - FirstYear) : Age) + year - FirstYear;
@@ -127,7 +132,18 @@ public sealed class BarmaidTable
 
     private readonly List<Barmaid> _rows;
 
-    private BarmaidTable(Snapshot snapshot) => _rows = snapshot.Barmaids;
+    /// <summary>
+    /// 원본 127명 뒤에 <b>더해 넣은 여급</b>(<c>exe-tables/barmaids-added.json</c>, 표 이름 「여급-더한것」) — 원본에 없는
+    /// 한양 술집의 윤아 같은 사람이다(요청). 번호는 원본 뒤로 차례대로 매긴다(<see cref="Find"/> 가 차례로 찾는다).
+    /// </summary>
+    private const string AddedName = "여급-더한것";
+
+    private BarmaidTable(Snapshot snapshot)
+    {
+        _rows = [.. snapshot.Barmaids];
+        foreach (var added in TableCache.Read<Snapshot>(AddedName)?.Data.Barmaids ?? [])
+            _rows.Add(added with { Id = _rows.Count });
+    }
 
     /// <summary>
     /// 여급 전부. 운명 코드는 <b>지금 걸음</b>으로 옮겨 낸다. 수첩에서 바꾼 얼굴도 여기서 얹는다.
@@ -156,6 +172,13 @@ public sealed class BarmaidTable
     public Barmaid? Find(int id) =>
         id >= 0 && id < _rows.Count ? Barmaids[id] : null;
 
+    /// <summary>
+    /// 그 여급이 술집에 서는 전신 그림(손님 번호) — 개발 창에서 씌운 것이 먼저, 그다음 더한 여급의 제 그림(<see cref="Barmaid.Body"/>,
+    /// <c>asset/guest/guest-번호.png</c>). 둘 다 없으면 −1 이고 문화권 그림에서 씨앗으로 고른다.
+    /// </summary>
+    public static int BodyOf(in Barmaid her) =>
+        BarmaidEdits.BodyOf(her.Id) is >= 0 and var edited ? edited : her.Body;
+
     /// <summary>그 마을 술집에 서는 사람들.</summary>
     public List<Barmaid> InCity(int cityId) => [.. Barmaids.Where(b => b.City == cityId)];
 
@@ -173,7 +196,17 @@ public sealed class BarmaidTable
     /// 도시 칸(<c>+0x24</c>)이 맞는 여급만 세운다(<c>0x004A18D4</c>).
     /// </param>
     public List<Barmaid> Working(int cityId, int year, Func<int, bool>? away = null) =>
-        [.. Barmaids.Where(b => b.City == cityId && b.Works(year) && away?.Invoke(b.Id) != true)];
+        [.. Barmaids.Where(b => b.City == cityId && (b.Works(year) || StandsIn(b, year, away)) && away?.Invoke(b.Id) != true)];
+
+    /// <summary>
+    /// 앞사람(<see cref="Barmaid.Replaces"/>)이 술집을 비워 대신 서는지 — 앞사람이 나온 해부터 제가 물러나는 해까지,
+    /// 앞사람이 아내가 됐거나 마을을 떠났을 때다.
+    /// </summary>
+    private bool StandsIn(in Barmaid b, int year, Func<int, bool>? away)
+    {
+        if (b.Replaces < 0 || away == null || Find(b.Replaces) is not { } before) return false;
+        return year >= before.Year && year <= b.LastYear && away(before.Id);
+    }
 
     /// <summary>
     /// 그 나이의 주인공이 내는 <b>표시 얼굴 코드</b>. 서른여섯부터 열여섯이 더 붙는다.

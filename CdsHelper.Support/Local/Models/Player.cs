@@ -479,7 +479,8 @@ public sealed class Player
     /// 원본은 <c>0x004800E0</c> 이 어느 길로 오르내리든 0..99999 로 자른다 — 발견물 발표·전투처럼
     /// 따로 자르지 않던 자리도 여기서 잘리게 한다(10만을 넘었다가 사건에서 99999 로 떨어지던 것).
     /// </remarks>
-    public int Fame { get => _fame; set => _fame = Math.Clamp(value, 0, MaxRenown); }
+    /// 우리는 명성 끝을 한 자리 늘려 0..999999 로 자른다(<see cref="MaxFame"/>, 요청). 악명은 원본 그대로다.
+    public int Fame { get => _fame; set => _fame = Math.Clamp(value, 0, MaxFame); }
     private int _fame;
 
     /// <summary>지금 날짜. 기술을 배우면 그만큼 달이 넘어간다.</summary>
@@ -596,6 +597,12 @@ public sealed class Player
 
     /// <summary>자리별 부하. 빈 자리는 빈 문자열이다.</summary>
     private readonly string[] _mates = ["", "", "", ""];
+
+    /// <summary>
+    /// 자리별 부하의 <b>인물 번호</b> — 빈 자리나 모르는 사람은 −1. 부하 자료(언어 · 기능)는 이름이 아니라 이것으로 찾는다(요청 —
+    /// 이름은 번역 · 고친 이름 · 같은 이름에 어긋난다). 이 칸 앞의 세이브는 불러올 때 이름으로 한 번 채운다.
+    /// </summary>
+    private readonly int[] _mateIds = [-1, -1, -1, -1];
     private readonly HashSet<string> _met = [];
 
     /// <summary>낯을 튼 사람. 이 사람들만 이름이 보이고 말을 걸 수 있다.</summary>
@@ -709,6 +716,26 @@ public sealed class Player
     public string MateAt(int slot) =>
         slot >= 0 && slot < _mates.Length ? _mates[slot] : "";
 
+    /// <summary>자리별 부하의 인물 번호(모르면 −1).</summary>
+    public IReadOnlyList<int> MateIds => _mateIds;
+
+    /// <summary>그 자리 부하의 인물 번호. 비었거나 모르면 −1.</summary>
+    public int MateIdAt(int slot) =>
+        slot >= 0 && slot < _mateIds.Length && _mates[slot].Length > 0 ? _mateIds[slot] : -1;
+
+    /// <summary>세이브에서 부하 인물 번호를 되돌린다 — 없는 옛 세이브면 다 −1 이고 부르는 쪽이 이름으로 채운다.</summary>
+    public void RestoreMateIds(IEnumerable<int>? ids)
+    {
+        Array.Fill(_mateIds, -1);
+        int slot = 0;
+        foreach (int id in ids ?? [])
+        {
+            if (slot >= _mateIds.Length) break;
+            _mateIds[slot] = _mates[slot].Length > 0 ? id : -1;
+            slot++;
+        }
+    }
+
     /// <summary>든 부하 수(빈 자리는 빼고).</summary>
     public int MateCount => _mates.Count(m => m.Length > 0);
 
@@ -718,7 +745,7 @@ public sealed class Player
     /// <summary>
     /// 부하로 삼는다. 앞에서부터 빈 자리에 앉힌다. 처음 드는 사람이고 자리가 남았으면 true.
     /// </summary>
-    public bool Hire(string name)
+    public bool Hire(string name, int person = -1)
     {
         if (string.IsNullOrEmpty(name) || HasMate(name)) return false;
 
@@ -726,15 +753,18 @@ public sealed class Player
             if (_mates[i].Length == 0)
             {
                 _mates[i] = name;
+                _mateIds[i] = person;
                 return true;
             }
         return false;
     }
 
-    /// <summary>그 자리에 그 사람을 앉힌다. 자리를 되돌릴 때 쓴다.</summary>
-    public void SetMate(int slot, string name)
+    /// <summary>그 자리에 그 사람을 앉힌다. <paramref name="person"/> 은 인물 번호(모르면 −1).</summary>
+    public void SetMate(int slot, string name, int person = -1)
     {
-        if (slot >= 0 && slot < _mates.Length) _mates[slot] = name ?? "";
+        if (slot < 0 || slot >= _mates.Length) return;
+        _mates[slot] = name ?? "";
+        _mateIds[slot] = _mates[slot].Length > 0 ? person : -1;
     }
 
     /// <summary>
@@ -761,18 +791,50 @@ public sealed class Player
                                            int Sword = 0, int Shooting = 0, int Gunnery = 0,
                                            int Condition = ConditionFull,
                                            int Sailing = 0, int Handling = 0,
-                                           int Medicine = 0, int Science = 0);
+                                           int Medicine = 0, int Science = 0,
+                                           int Person = -1);
 
     private readonly Dictionary<string, MateInfo> _mateBook = [];
 
     /// <summary>적어 둔 부하 자료. 세이브에 그대로 적힌다.</summary>
     public IReadOnlyCollection<MateInfo> MateBook => _mateBook.Values;
 
-    /// <summary>부하 자료를 적어 둔다. 같은 이름이면 새것으로 갈아 낸다.</summary>
+    /// <summary>
+    /// 부하 자료의 열쇠 — 인물 번호를 알면 번호(<c>#번호</c>), 모르면(옛 세이브) 이름이다(요청 — 이름은 번역 · 고친 이름 · 같은 이름에 어긋난다).
+    /// </summary>
+    private static string BookKey(in MateInfo who) => who.Person >= 0 ? $"#{who.Person}" : who.Name;
+
+    /// <summary>부하 자료를 적어 둔다. 같은 사람이면 새것으로 갈아 낸다.</summary>
     public void RememberMate(MateInfo who)
     {
-        if (!string.IsNullOrEmpty(who.Name)) _mateBook[who.Name] = who;
+        if (string.IsNullOrEmpty(who.Name)) return;
+        // 번호를 알게 되면 이름 열쇠로 적힌 옛 자료는 걷는다 — 한 사람이 둘로 적히지 않게.
+        if (who.Person >= 0 && _mateBook.TryGetValue(who.Name, out var old) && old.Person < 0) _mateBook.Remove(who.Name);
+        _mateBook[BookKey(who)] = who;
     }
+
+    /// <summary>
+    /// 그 자리 부하의 적어 둔 자료 — <b>자리의 인물 번호로</b> 찾는다. 번호로 못 찾으면 이름 열쇠(옛 세이브)로 찾아 번호를 붙여 다시 적는다.
+    /// 비었거나 없으면 null. 나이는 오늘 것으로 고쳐 낸다(<see cref="MateInfoOf"/>).
+    /// </summary>
+    public MateInfo? MateInfoAt(int slot)
+    {
+        string name = MateAt(slot);
+        if (name.Length == 0) return null;
+        int id = MateIdAt(slot);
+        if (id >= 0 && _mateBook.TryGetValue($"#{id}", out var byId)) return Aged(byId);
+        if (!_mateBook.TryGetValue(name, out var byName)) return null;
+        if (id >= 0)
+        {
+            byName = byName with { Person = id };
+            RememberMate(byName);
+        }
+        return Aged(byName);
+    }
+
+    /// <summary>나이만 오늘 것으로.</summary>
+    private MateInfo Aged(MateInfo who) =>
+        MateAgeOf?.Invoke(who, Date.Year) is { } age ? who with { Age = age } : who;
 
     /// <summary>그 이름으로 적어 둔 자료. 없으면 null.</summary>
     /// <remarks>
@@ -782,12 +844,18 @@ public sealed class Player
     /// </remarks>
     public MateInfo? MateInfoOf(string name)
     {
+        // 부하 자리에 앉은 이름이면 자리의 번호로 찾는다.
+        for (int slot = 0; slot < _mates.Length; slot++)
+            if (_mates[slot].Length > 0 && _mates[slot] == name) return MateInfoAt(slot);
         if (!_mateBook.TryGetValue(name ?? "", out var who)) return null;
-        return MateAgeOf?.Invoke(who.Name, Date.Year) is { } age ? who with { Age = age } : who;
+        return Aged(who);
     }
 
-    /// <summary>그 사람이 그 해에 몇 살인가 — 인물 표를 든 쪽(게임)이 건다. 표에 없는 사람은 null 이고 적어 둔 나이를 쓴다.</summary>
-    public static Func<string, int, int?>? MateAgeOf { get; set; }
+    /// <summary>
+    /// 그 사람이 그 해에 몇 살인가 — 인물 표를 든 쪽(게임)이 건다. 인물 번호(<see cref="MateInfo.Person"/>)로 찾고,
+    /// 표에 없는 사람은 null 이라 적어 둔 나이를 쓴다.
+    /// </summary>
+    public static Func<MateInfo, int, int?>? MateAgeOf { get; set; }
 
     /// <summary>세이브에서 부하 자료를 되돌린다.</summary>
     public void RestoreMateBook(IEnumerable<MateInfo>? book)
@@ -806,26 +874,26 @@ public sealed class Player
     /// (<c>0x004AA5EF</c> 의 <c>jmp 0x4AA639</c>). 제독만 100 을 세운 뒤 이어서 뺀다
     /// (<c>0x004AA622</c>).
     /// </remarks>
-    public void HurtMate(string name, int amount)
+    public void HurtMate(in MateInfo mate, int amount)
     {
-        if (amount <= 0 || !_mateBook.TryGetValue(name ?? "", out var who)) return;
+        if (amount <= 0 || !_mateBook.TryGetValue(BookKey(mate), out var who)) return;
 
         if (who.Condition <= amount)
         {
-            _mateBook[who.Name] = who with { Condition = ConditionFull };
+            _mateBook[BookKey(who)] = who with { Condition = ConditionFull };
             return;
         }
-        _mateBook[who.Name] = who with { Condition = Math.Clamp(who.Condition - amount, 0, ConditionMax) };
+        _mateBook[BookKey(who)] = who with { Condition = Math.Clamp(who.Condition - amount, 0, ConditionMax) };
     }
 
     /// <summary>
     /// 부하의 무력을 올린다 — 일기토에 이긴 뒤 굴리는 성장이다(<c>0x00455D6B</c>).
     /// </summary>
     /// <remarks>담는 값이라 <see cref="Ability.Max"/> − 1 을 넘기지 않는다.</remarks>
-    public void GrowMate(string name, int by)
+    public void GrowMate(in MateInfo mate, int by)
     {
-        if (by <= 0 || !_mateBook.TryGetValue(name ?? "", out var who)) return;
-        _mateBook[who.Name] = who with { Might = Math.Min(who.Might + by, Ability.Max - 1) };
+        if (by <= 0 || !_mateBook.TryGetValue(BookKey(mate), out var who)) return;
+        _mateBook[BookKey(who)] = who with { Might = Math.Min(who.Might + by, Ability.Max - 1) };
     }
 
     /// <summary>
@@ -841,6 +909,7 @@ public sealed class Player
     {
         if (slot < 0 || slot >= _mates.Length || _mates[slot].Length == 0) return;
         _mates[slot] = "";
+        _mateIds[slot] = -1;
         if (person >= 0) Note(TraceDismiss, person);
     }
 
@@ -849,6 +918,7 @@ public sealed class Player
     {
         if (a == b || a < 0 || b < 0 || a >= _mates.Length || b >= _mates.Length) return;
         (_mates[a], _mates[b]) = (_mates[b], _mates[a]);
+        (_mateIds[a], _mateIds[b]) = (_mateIds[b], _mateIds[a]);
     }
 
     private readonly List<int> _items = [];
@@ -988,12 +1058,13 @@ public sealed class Player
     public void SetStoreExpansions(int count) => StoreExpansions = Math.Clamp(count, 0, 7);
 
     /// <summary>
-    /// 조합 「의뢰」(목재 배송)로 풀어 둔 보관함 넓히기 번호 — k 면 k 번째 넓히기까지 풀렸다. 원본에 없는 칸이다.
+    /// 조합 「의뢰」(목재 배송)로 풀어 둔 보관함 넓히기의 <b>작위</b> — 그 작위가 요구하는 넓히기까지 풀렸다
+    /// (Nobility.NextStoreRank 값, 공작 8 까지). 원본에 없는 칸이다.
     /// </summary>
     public int StoreQuestCleared { get; private set; }
 
-    /// <summary>풀어 둔 넓히기 번호를 적는다.</summary>
-    public void SetStoreQuestCleared(int count) => StoreQuestCleared = Math.Clamp(count, 0, 7);
+    /// <summary>풀어 둔 넓히기의 작위를 적는다. 예전에는 7 로 잘려 마지막(공작 8) 넓히기가 목재를 넘겨도 안 풀렸다(버그 리포트 #85).</summary>
+    public void SetStoreQuestCleared(int rank) => StoreQuestCleared = Math.Clamp(rank, 0, 9);
 
     /// <summary>조합 「의뢰」(목재 배송)를 맡아 수행하는 중인지.</summary>
     public bool StoreQuestTaken { get; private set; }
@@ -1208,8 +1279,11 @@ public sealed class Player
     /// <summary>매달 1일 줄어드는 악명(<c>0x0047CFD1</c> 의 <c>push -0x1e</c>).</summary>
     public const int InfamyDecayPerMonth = 30;
 
-    /// <summary>명성·악명의 끝(<c>0x004800E0</c> 이 0..99999 로 자른다).</summary>
+    /// <summary>악명의 끝(<c>0x004800E0</c> 이 0..99999 로 자른다).</summary>
     private const int MaxRenown = 99_999;
+
+    /// <summary>명성의 끝. 원본은 악명과 같은 99999 인데 한 자리 늘렸다(요청).</summary>
+    public const int MaxFame = 999_999;
 
     /// <summary>이스터에그 이름(<c>0x00539258</c>)과 달마다 주는 금화(<c>0x0047D00C</c> 의 <c>push 0x2710</c>).</summary>
     private const string Rage = "울컥";
@@ -1756,6 +1830,28 @@ public sealed class Player
         if (person >= 0) _executed.Add(person);
     }
 
+    /// <summary>
+    /// 대본(<c>77 0D</c>)이 「고용 가능」으로 바꾼 인물 이름 — 부탁을 들어준 보답이다(원본에 없는 칸, 요청).
+    /// 인물 세상을 지을 때마다 이 사람들의 고용 칸을 2 로 덮는다. 이 칸 앞의 세이브는 아무도 안 바꾼 것으로 연다.
+    /// </summary>
+    public IReadOnlyCollection<string> HireUnlocked => _hireUnlocked;
+
+    private readonly HashSet<string> _hireUnlocked = [];
+
+    /// <summary>그 인물을 고용할 수 있게 되었다고 적는다.</summary>
+    public void UnlockHire(string name)
+    {
+        if (name.Length > 0) _hireUnlocked.Add(name);
+    }
+
+    /// <summary>세이브에서 고용 가능으로 바꾼 인물을 되돌린다.</summary>
+    public void RestoreHireUnlocked(IEnumerable<string>? names)
+    {
+        _hireUnlocked.Clear();
+        foreach (string name in names ?? []) UnlockHire(name);
+        Loads++;
+    }
+
     /// <summary>세이브에서 처형한 인물을 되돌린다.</summary>
     public void RestoreExecuted(IEnumerable<int>? people)
     {
@@ -1944,7 +2040,7 @@ public sealed class Player
     public bool HasHint(int hint) => _hints.Contains(hint);
 
     /// <summary>힌트를 얻는다. 처음 얻는 것이면 true.</summary>
-    public bool GainHint(int hint) => hint >= 0 && _hints.Add(hint);
+    public bool GainHint(int hint) => hint >= 0 && !RemovedHints.Contains(hint) && _hints.Add(hint);
 
     /// <summary>힌트를 잃는다 — 개발 창 「힌트」 탭만 쓴다(게임에는 힌트를 잃는 길이 없다). 가지고 있었으면 true.</summary>
     public bool LoseHint(int hint) => _hints.Remove(hint);
@@ -1966,6 +2062,12 @@ public sealed class Player
     /// 안 잡힌다(요청으로 원본과 달리한다). 옛 세이브에 적혀 있던 것도 열 때 걷는다.
     /// </summary>
     public static readonly IReadOnlySet<int> RemovedDiscoveries = new HashSet<int> { 229 };
+
+    /// <summary>
+    /// 게임에서 들어낸 힌트 — <b>노예(184)</b>, 들어낸 발견물 노예(229)의 힌트다. 책 · 소문 · 후원자 의뢰 · 힌트 목록 어디에도 안 나오고,
+    /// 옛 세이브에 지닌 것으로 적혀 있어도 열 때 걷는다(버그 리포트 #108).
+    /// </summary>
+    public static readonly IReadOnlySet<int> RemovedHints = new HashSet<int> { 184 };
 
     /// <summary>그것을 이미 발견했는지.</summary>
     public bool HasFound(int discovery) => _found.Contains(discovery);
@@ -2702,6 +2804,16 @@ public sealed class Player
     /// <summary>그 장을 닫는다.</summary>
     public void CloseStoryArc(string arcKey) => _closedStoryArcs.Add(arcKey);
 
+    /// <summary>
+    /// 카운터 표에 값 하나를 그대로 적는다(null 이면 지운다) — 사람이 지은 퀘스트의 기한(날 번호)처럼 진행값이 아닌 것을
+    /// 세이브 꼴을 안 바꾸고 함께 들 때 쓴다.
+    /// </summary>
+    public void SetStoryValue(string key, int? value)
+    {
+        if (value is int v) _storyProgress[key] = v;
+        else _storyProgress.Remove(key);
+    }
+
     /// <summary>세이브를 되돌릴 때.</summary>
     public void RestoreStory(string? activeBook, DateTime? questDeadline,
                              IEnumerable<KeyValuePair<string, int>>? progress,
@@ -2734,13 +2846,14 @@ public sealed class Player
     {
         Loads++;
         _executed.Clear();
+        _hireUnlocked.Clear();
         Gold = gold;
         Date = date;
         EnterCity(cityId, cityName);
         _skills.Clear();
         foreach (var (name, level) in skills) _skills[name] = Math.Clamp(level, 0, Skill.MaxLevel);
         _hints.Clear();
-        if (hints != null) foreach (int hint in hints) _hints.Add(hint);
+        if (hints != null) foreach (int hint in hints) if (!RemovedHints.Contains(hint)) _hints.Add(hint);
         // 보급은 자리째로 되돌린다. 옛 세이브에는 없으므로 그때는 빈 채로 둔다.
         // 판 16 앞의 세이브는 식량·물도 <b>통</b>으로 적혀 있어 열 배로 펴 준다.
         Array.Clear(_supplies);
@@ -2758,6 +2871,7 @@ public sealed class Player
         }
         // 자리째로 되돌린다 — 빈 자리가 섞여 있어도 차례가 어긋나지 않게.
         for (int i = 0; i < _mates.Length; i++) _mates[i] = "";
+        Array.Fill(_mateIds, -1);
         if (mates != null)
         {
             int at = 0;

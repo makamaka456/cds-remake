@@ -86,6 +86,16 @@ namespace CdsHelper.Game.UI.Views
             int picked = ChoiceDialog.Ask(owner, "", choices[..^1], choices[^1]);
             return picked >= 0 ? picked : choices.Length - 1;
         }
+
+        /// <summary>줄마다 켜고 끌 수 있는 것(PC 판 그대로) — 꺼진 줄은 흐리게 보이고 못 고른다. 물러나면 마지막 줄이다.</summary>
+        public static int Ask(Window owner, uint[]? face, string speaker, string text,
+                              IReadOnlyList<(string Text, bool On)> choices)
+        {
+            if (text.Length > 0) Say(owner, face, speaker, text);
+            if (choices.Count == 0) return -1;
+            int picked = ChoiceDialog.Pick(owner, "", choices);
+            return picked >= 0 ? picked : choices.Count - 1;
+        }
     }
 
     /// <summary>

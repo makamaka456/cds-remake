@@ -65,13 +65,25 @@ public sealed class CityHistory
                 || !kept.Parts.SequenceEqual(baked.Parts) || !kept.Persons.SequenceEqual(baked.Persons))
                 TableCache.Write(CacheName, new TableCache.Cached<Snapshot>(
                     $"{parts.Length}파트 · 사람 {persons.Length}", baked, FileName));
-            return new CityHistory(parts, persons);
+            return new CityHistory([.. parts, .. AddedParts()], persons);
         }
 
         if (TableCache.Read<Snapshot>(CacheName)?.Data is not { Parts.Count: > 0 } saved) return null;
-        return new CityHistory([.. saved.Parts.Select(Convert.FromHexString)],
+        return new CityHistory([.. saved.Parts.Select(Convert.FromHexString), .. AddedParts()],
                                [.. (saved.Persons ?? []).Select(Convert.FromHexString)]);
     }
+
+    /// <summary>
+    /// 원본 79파트 뒤에 <b>더한 역사 대본</b>(<c>exe-tables/history-events-added.json</c>, 표 이름 「역사대본-더한것」) — 원본에 없는
+    /// 사건이다(1510 삼포왜란 — 한양 전쟁 → 1515 통상, 요청). 게임 폴더의 HIST_EV 를 읽든 구워 둔 표를 읽든 늘 뒤에 붙인다 —
+    /// 구워 둔 표는 HIST_EV 를 읽을 때마다 원본으로 갈아 쓰이므로 거기 적으면 사라진다.
+    /// </summary>
+    private static IEnumerable<byte[]> AddedParts() =>
+        (TableCache.Read<AddedSnapshot>(AddedName)?.Data.Parts ?? []).Select(Convert.FromHexString);
+
+    private const string AddedName = "역사대본-더한것";
+
+    internal sealed record AddedSnapshot(List<string> Parts);
 
     /// <summary>구워 둔 파일 이름(<c>exe-tables/역사대본.json</c>).</summary>
     private const string CacheName = "역사대본";
@@ -261,8 +273,11 @@ public sealed class CityHistory
                 if (p[i + 4] == 0x18 && value < CityState.Names.Length) player.SetCityState(city, value);
                 else if (p[i + 4] == 0x00 && value < NationTable.Count)
                 {
+                    // 원본 대본은 같은 도시를 여러 사람이 몇 달 간격으로 거듭 넘긴다(도시 154 — 1507/12 · 1508/1,
+                    // 도시 102 — 1505/8 둘 · 1505/9). 이미 그 나라 것이면 알리지 않는다 — 원본과 다르다(제보 #97: 두 번 떴다).
+                    bool already = cities?.NationOf(city) == value;
                     ChangeNation(player, cities, nations, city, value);
-                    captured?.Invoke(city);
+                    if (!already) captured?.Invoke(city);
                 }
             }
             return;
