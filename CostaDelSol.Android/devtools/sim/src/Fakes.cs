@@ -295,6 +295,13 @@ namespace CdsHelper.Game.UI.Views
             int p = ChoiceDialog.Ask(owner, "", choices[..^1], choices[^1]);
             return p >= 0 ? p : choices.Length - 1;
         }
+        public static int Ask(Window owner, uint[]? face, string speaker, string text, IReadOnlyList<(string Text, bool On)> choices)
+        {
+            if (text.Length > 0) Say(owner, face, speaker, text);
+            if (choices.Count == 0) return -1;
+            int p = ChoiceDialog.Pick(owner, "", choices);
+            return p >= 0 ? p : choices.Count - 1;
+        }
     }
     public static class GameDialog { public static void Show(Window o, string t, string? title = null) => ConfirmDialog.Tell(o, t, title); }
     public static class NoticeDialog
