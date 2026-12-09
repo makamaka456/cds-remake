@@ -2,6 +2,8 @@
 
 이 저장소는 원본 「대항해시대3 리메이크」(Kyeongrok/cds-remake)의 포크이고, 우리는 그 안드로이드판(`CostaDelSol.Android/`)을 만든다.
 
+**진행 중인 일이 있으면 먼저 [`CostaDelSol.Android/docs/진행중-0.9.2.md`](CostaDelSol.Android/docs/진행중-0.9.2.md) 를 본다.**
+
 **원본 업데이트를 안드로이드판에 들이고 APK 를 릴리즈하는 일은 먼저 이 문서를 읽고 그대로 한다:**
 → [`CostaDelSol.Android/docs/업데이트-작업지침.md`](CostaDelSol.Android/docs/업데이트-작업지침.md)
 
