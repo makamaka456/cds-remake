@@ -426,6 +426,12 @@ if (Environment.GetEnvironmentVariable("MODE") == "gallery")
           Log.W($"세이브 읽기: 인물 {inf.Characters.Count} 고용가능 {inf.Characters.Count(c => c.CanRecruit)} 플레이어 {(pd == null ? "없음" : "있음")} 현재 {sv.CurrentPlayerData != null} 힌트 {inf.Hints?.Count}"); } for (int t = 0; t < WorldMapWindow.Tools.Length; t++) { int k = t; Log.W($"--- 도구 {WorldMapWindow.Tools[k].Name}"); try { map.OpenTool(k); } catch (Exception ex) { Log.W($"  !! {ex.GetType().Name}: {ex.Message} @ {ex.StackTrace?.Split('\n').FirstOrDefault(l => l.Contains("CdsHelper"))}"); } GameThread.Drain(); } return; }
     Try("발견지도", map.MapByKey);
     Try("설정", map.ShowSettingsDialog);
+    // 설정 창 셋째 탭 「빠른 메뉴」(원본 v1.2.66) — 탭 판만 창에 담아 찍는다.
+    Try("빠른메뉴탭", () => new System.Windows.Window
+    {
+        Owner = map, Title = "빠른 메뉴 탭", Background = GameUi.Back, SizeToContent = System.Windows.SizeToContent.WidthAndHeight,
+        Content = (System.Windows.FrameworkElement)typeof(SettingsDialog).GetMethod("QuickMenuPage", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.Invoke(null, null)!,
+    }.ShowDialog());
     Try("모드", map.ShowModDialog);
     Try("개발", map.ShowDevDialog);
     Try("여급", map.ShowBarmaidBook);

@@ -1008,7 +1008,7 @@ public sealed partial class WorldMapWindow
                 CityInfoMenu.Wind => WindLine(),
                 CityInfoMenu.Coord => BarCoord(),
                 CityInfoMenu.Gold => $"소지금{p.Gold,6}닢",
-                CityInfoMenu.Fame => $"명성{p.Fame,6}",
+                CityInfoMenu.Fame => $"명성{p.Fame,7}",   // 명성 끝이 여섯 자리(999999)라 한 칸 더 띄운다(원본 v1.2.66)
                 CityInfoMenu.Fatigue => $"피로도{p.Fatigue,4}",
                 CityInfoMenu.Morale => $"규율{p.Morale,4}",
                 CityInfoMenu.City => p.CityName.Length > 0 ? p.CityName : NoCity,
