@@ -619,6 +619,30 @@ public sealed class Player
     /// <summary>낯을 튼다. 처음이면 true.</summary>
     public bool Meet(string name) => !string.IsNullOrEmpty(name) && _met.Add(name);
 
+    private readonly HashSet<int> _metSponsors = [];
+
+    /// <summary>
+    /// 만난 후원자의 <b>후원자 번호</b> — 원본은 후원자 객체 <c>+0x28</c> 의 비트 15(<c>0x004AD800</c>)다. 세이브에 적는다.
+    /// </summary>
+    /// <remarks>
+    /// 인물(<see cref="Met"/>)과 따로 든다. 예전에는 둘 다 이름 한 벌에 적어, 이름이 같은 항해자 「아퐁소·데·알브켈케」(인물 4)를
+    /// 만나면 후원자(12)까지 만난 것이 되었다(버그 리포트 #133).
+    /// </remarks>
+    public IReadOnlyCollection<int> MetSponsors => _metSponsors;
+
+    /// <summary>그 후원자를 만난 적이 있는지.</summary>
+    public bool HasMetSponsor(int sponsor) => _metSponsors.Contains(sponsor);
+
+    /// <summary>그 후원자를 만난 것으로 적는다.</summary>
+    public void MeetSponsor(int sponsor) { if (sponsor >= 0) _metSponsors.Add(sponsor); }
+
+    /// <summary>세이브에 적힌 만난 후원자를 되돌린다.</summary>
+    public void RestoreMetSponsors(IEnumerable<int> sponsors)
+    {
+        _metSponsors.Clear();
+        _metSponsors.UnionWith(sponsors);
+    }
+
     private readonly Dictionary<string, int> _closeness = [];
 
     /// <summary>친밀도의 위(<c>0x00478530</c> 이 0~100 으로 자른다).</summary>
@@ -1159,7 +1183,11 @@ public sealed class Player
     public void SetSavings(int savings) => Savings = Math.Clamp(savings, 0, MaxGold);
 
     /// <summary>낯튼 사람을 다 잊는다(세대교체 — 새 제독은 아무도 모른다).</summary>
-    public void ForgetEveryone() => _met.Clear();
+    public void ForgetEveryone()
+    {
+        _met.Clear();
+        _metSponsors.Clear();
+    }
 
     /// <summary>여급 친밀도를 다 지운다(세대교체 — <c>0x00461E6C</c>).</summary>
     public void ClearLiking() => _liking.Clear();
@@ -2882,6 +2910,7 @@ public sealed class Player
             }
         }
         _met.Clear();
+        _metSponsors.Clear();      // 세이브 것은 뒤에 RestoreMetSponsors 가 넣는다
         if (met != null) foreach (var name in met) _met.Add(name);
         _items.Clear();
         // 칸 한도로 거르지 않는다 — 작위 혜택(자작부터 소지품 칸 +)은 작위를 되돌린 뒤에야 서므로, Take 로 넣으면
@@ -2992,6 +3021,34 @@ public sealed class Player
         if (!_docked.TryGetValue(cityId, out var list)) _docked[cityId] = list = [];
         list.Add(_ships[index]);
         RemoveShip(index);
+        return true;
+    }
+
+    /// <summary>
+    /// 다른 마을에 맡겨 둔 배를 모두 버린다 — 망명 · 해적 가담으로 모항을 옮길 때다. 원본에 없는 길이다. 버린 척수를 돌려준다.
+    /// </summary>
+    /// <remarks>
+    /// 맡겨 둔 배가 있는 마을은 모항이 아니면 출항 · 탐험이 막힌다(<c>0x004688A0</c>). 원본은 모항이 안 바뀌지만 우리는 옮겨 가서,
+    /// 옛 모항에 맡겨 둔 배가 그 마을을 막아 정복하고 들어갔다가 못 나왔다(버그 리포트 #119). 그래서 옮기기 전에 물어 버리게 한다.
+    /// </remarks>
+    /// <param name="keepCity">새 모항 — 그 마을에 맡긴 배는 모항에 남는 것이라 버리지 않는다.</param>
+    public int AbandonDocked(int keepCity)
+    {
+        int count = 0;
+        foreach (int city in _docked.Keys.Where(c => c != keepCity).ToList())
+        {
+            count += _docked[city].Count;
+            _docked.Remove(city);
+        }
+        return count;
+    }
+
+    /// <summary>그 마을에 맡겨 둔 배 하나를 버린다 — 개발 창이 쓴다. 없는 자리면 false.</summary>
+    public bool RemoveDocked(int cityId, int index)
+    {
+        if (!_docked.TryGetValue(cityId, out var list) || index < 0 || index >= list.Count) return false;
+        list.RemoveAt(index);
+        if (list.Count == 0) _docked.Remove(cityId);
         return true;
     }
 

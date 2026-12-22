@@ -193,7 +193,8 @@ public sealed partial class WorldMapWindow
         }
         if (left.Count == 1) left.Add("  아직 말을 걸어 본 여급이 없다");
         var right = new List<string> { "만난 인물" };
-        foreach (string name in player.Met.OrderBy(n => n, StringComparer.Ordinal)) right.Add($"  {name}");
+        var sponsors = (_game.Sponsors?.Sponsors ?? []).Where(s => player.HasMetSponsor(s.Index)).Select(s => s.Name);
+        foreach (string name in player.Met.Concat(sponsors).OrderBy(n => n, StringComparer.Ordinal)) right.Add($"  {name}");
         if (right.Count == 1) right.Add("  아직 만난 인물이 없다");
         var lines = new List<string>();
         for (int i = 0; i < Math.Max(left.Count, right.Count); i++)

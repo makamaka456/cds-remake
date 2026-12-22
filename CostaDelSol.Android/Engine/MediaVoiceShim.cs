@@ -40,10 +40,17 @@ public sealed class MediaVoice
         set => _player.Volume = value;
     }
 
-    public TimeSpan Position => _open ? _player.Position : TimeSpan.Zero;
+    public TimeSpan Position
+    {
+        get
+        {
+            try { return _open ? _player.Position : TimeSpan.Zero; }
+            catch (Exception) { return TimeSpan.Zero; }
+        }
+    }
 
-    /// <summary>곡 길이 — 안드로이드 재생기 대용품은 알려 주지 않는다.</summary>
-    public TimeSpan? Duration => null;
+    /// <summary>곡 길이(모르면 null) — BgmPlayer 가 끝나기 조금 앞에서 되감아 끊김 없이 되풀이하는 데 쓴다(원본 v1.2.70).</summary>
+    public TimeSpan? Duration => _open && _player.Length > TimeSpan.Zero ? _player.Length : null;
 
     public string State => !_open ? "-" : _playing ? "android Playing" : "android Idle";
 

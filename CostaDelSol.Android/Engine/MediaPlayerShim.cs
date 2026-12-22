@@ -19,6 +19,9 @@ public sealed class MediaPlayer
 
     public event EventHandler? MediaEnded;
 
+    /// <summary>연 곡의 길이 — 열 때 한 번만 묻는다. 모르면 0.</summary>
+    public TimeSpan Length { get; private set; }
+
     public void Open(Uri uri)
     {
         Close();
@@ -31,6 +34,7 @@ public sealed class MediaPlayer
         }
         else player.SetDataSource(path);
         player.Prepare();
+        Length = TimeSpan.FromMilliseconds(Math.Max(0, player.Duration));
         player.Completion += (_, _) => MediaEnded?.Invoke(this, EventArgs.Empty);
         player.SetVolume((float)_volume, (float)_volume);
         _player = player;

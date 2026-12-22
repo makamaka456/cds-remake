@@ -3686,23 +3686,98 @@ public sealed class WorldMapHost : HwndHost
         return null;
     }
 
-    /// <summary>둘레 3x3 에서 가장 가까운 부류 2 칸. 없으면 null.</summary>
-    private (double X, double Y)? NearestPlainLand()
+    /// <summary>
+    /// 둘레 3x3 에서 가장 가까운 부류 2 칸. 없으면 null.
+    /// </summary>
+    /// <remarks>
+    /// <b>몇 칸짜리 외딴 땅 조각은 뒤로 미룬다</b> — 원본은 칸을 플레이어가 고르지만 우리는 저절로 잡는다.
+    /// 뤼베크 앞바다 동쪽에 본토와 끊긴 세 칸짜리 섬이 있어, 동쪽에서 들어와 성문으로 나서면 그 섬에 올라
+    /// 걸어 나갈 데도, (성문으로 나섰으니) 배에 오를 수도 없었다(버그 리포트 #139). 큰 땅에 이어진 칸이
+    /// 둘레 3x3 에 작은 조각뿐이면 7x7 까지 넓혀 큰 땅의 평지를 찾고, 그래도 없을 때만 작은 조각을 고른다
+    /// (섬 바로 위 · 동쪽 물칸에서는 3x3 안에 본토 평지가 없다).
+    /// </remarks>
+    private (double X, double Y)? NearestPlainLand(int city = -1)
     {
         if (_terrain == null) return null;
+        if (city >= 0 && PlainLandAtTown(city) is { } atTown) return atTown;
+        (double X, double Y)? small = null;
+        double nearSmall = double.MaxValue;
+        for (int r = 1; r <= 3; r++)
+        {
+            (double X, double Y)? best = null;
+            double near = double.MaxValue;
+            for (int dy = -r; dy <= r; dy++)
+                for (int dx = -r; dx <= r; dx++)
+                {
+                    double x = Math.Floor(_shipX) + dx + 0.5, y = Math.Floor(_shipY) + dy + 0.5;
+                    if (_terrain.ClassOfCell(CellValue(x, y)) != PlainLandClass) continue;
+                    double far = (x - _shipX) * (x - _shipX) + (y - _shipY) * (y - _shipY);
+                    if (far >= near) continue;
+                    if (IsTinyLand(x, y))
+                    {
+                        if (r == 1 && far < nearSmall) { nearSmall = far; small = (x, y); }   // 3x3 의 작은 조각 — 마지막 물러설 자리
+                        continue;
+                    }
+                    near = far;
+                    best = (x, y);
+                }
+            if (best != null) return best;
+            if (small == null) return null;   // 3x3 에 평지가 아예 없으면 예전처럼 부른 쪽이 가까운 뭍을 찾는다
+        }
+        return small;
+    }
+
+    /// <summary>
+    /// 성문으로 나설 때 — 그 도시 <b>어귀 네모</b>(<see cref="CityAt"/> 이 재는 것) 안의 큰 땅 평지 가운데 배에 가장 가까운 칸. 없으면 null.
+    /// </summary>
+    /// <remarks>
+    /// 배 둘레만 보면 물길 건너 맞은편 땅이 더 가까울 때가 있다. 이스탄불은 어귀 남쪽 한 줄이 마르마라 물길이고
+    /// 그 너머가 아나톨리아라, 물길에 선 배에서 3x3 을 보면 아시아 쪽에 내렸다(버그 리포트 #140). 도시가 선 땅은
+    /// 어귀 네모 안에 있으니 그 안에서 먼저 고른다 — 뤼베크 앞바다 섬도 네모 밖이다.
+    /// </remarks>
+    private (double X, double Y)? PlainLandAtTown(int city)
+    {
+        if (_terrain == null || _cities == null || !_cities.TryCell(city, out int cx, out int cy, out int reach)) return null;
         (double X, double Y)? best = null;
         double near = double.MaxValue;
-        for (int dy = -1; dy <= 1; dy++)
-            for (int dx = -1; dx <= 1; dx++)
+        for (int y = cy - TownSlack - TouchSlack; y <= cy + reach + TouchSlack; y++)
+            for (int x = cx - TownSlack - TouchSlack; x <= cx + reach + TouchSlack; x++)
             {
-                double x = Math.Floor(_shipX) + dx + 0.5, y = Math.Floor(_shipY) + dy + 0.5;
-                if (_terrain.ClassOfCell(CellValue(x, y)) != PlainLandClass) continue;
-                double far = (x - _shipX) * (x - _shipX) + (y - _shipY) * (y - _shipY);
-                if (far >= near) continue;
+                // 배 쪽 자리로 옮겨 잰다 — 날짜변경선 너머 도시도 배와 같은 바퀴에 놓인다.
+                double px = _shipX + WrapDx(x + 0.5 - _shipX), py = y + 0.5;
+                if (_terrain.ClassOfCell(CellValue(px, py)) != PlainLandClass) continue;
+                double far = (px - _shipX) * (px - _shipX) + (py - _shipY) * (py - _shipY);
+                if (far >= near || IsTinyLand(px, py)) continue;
                 near = far;
-                best = (x, y);
+                best = (px, py);
             }
         return best;
+    }
+
+    /// <summary>그 칸에서 여덟 방향으로 이어진 땅이 <paramref name="limit"/> 칸이 안 되는지.</summary>
+    private bool IsTinyLand(double x, double y, int limit = 24)
+    {
+        int w = WorldMapRenderer.UnfoldedW;   // 경도는 펼친 폭으로 돈다
+        int sx = ((int)Math.Floor(x) % w + w) % w, sy = (int)Math.Floor(y);
+        var seen = new HashSet<(int, int)> { (sx, sy) };
+        var todo = new Queue<(int X, int Y)>();
+        todo.Enqueue((sx, sy));
+        int land = 1;   // seen 에는 물칸도 들어가니 땅은 따로 센다
+        while (todo.Count > 0)
+        {
+            var (cx, cy) = todo.Dequeue();
+            for (int dy = -1; dy <= 1; dy++)
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    int nx = ((cx + dx) % w + w) % w, ny = cy + dy;
+                    if (ny < 0 || ny >= WorldMapRenderer.CellH) continue;
+                    if (!seen.Add((nx, ny))) continue;
+                    if (!IsLand(nx + 0.5, ny + 0.5)) continue;
+                    if (++land >= limit) return false;
+                    todo.Enqueue((nx, ny));
+                }
+        }
+        return true;
     }
 
     /// <summary>배 둘레에 물이 있는지. 뭍에서 출항할 수 있는 자리인지 볼 때 쓴다.</summary>
@@ -3784,13 +3859,14 @@ public sealed class WorldMapHost : HwndHost
     /// <summary>
     /// 상륙. 가장 가까운 뭍으로 한 칸 올라서고 말로 바뀐다. 지날 수 있는 칸도 뒤집힌다.
     /// </summary>
-    public bool Land()
+    /// <param name="city">성문으로 나서는 도시. 주면 그 도시 어귀 안의 땅에 먼저 내린다(<see cref="PlainLandAtTown"/>).</param>
+    public bool Land(int city = -1)
     {
         if (SeaBlocked || _onLand) return false;
         // 내리는 자리는 <b>둘레 3x3 의 부류 2 칸</b>이다 — 원본은 비트 0x4000 이 선 칸들을
         // 밝혀 주고 숫자판 1~9 로 고르게 하는데(0x0048B840 · 0x0048B95F), 우리는 고르개 없이
         // 가장 가까운 것을 잡는다. 그런 칸이 없으면 예전처럼 가까운 뭍을 찾는다.
-        var spot = NearestPlainLand() ?? NearestCell(_shipX, _shipY, wantLand: true, maxRing: 3);
+        var spot = NearestPlainLand(city) ?? NearestCell(_shipX, _shipY, wantLand: true, maxRing: 3);
         if (spot == null) return false;
 
         StopAutoSail();   // 뭍에 오르면 자동항해는 뜻이 없다

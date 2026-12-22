@@ -59,8 +59,11 @@ namespace CostaDelSol.Droid.Game
                 else
                 {
                     System.Windows.WpfHost.Tick();
+                    // 배경음악 끝을 지켜보는 시계(BgmPlayer, 원본 v1.2.70)는 늘 돌아 빼고 본다.
+                    static bool BgmWatch(System.Windows.Threading.DispatcherTimer t) =>
+                        (typeof(System.Windows.Threading.DispatcherTimer).GetField("Tick", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.GetValue(t) as Delegate)?.Target is CdsHelper.Game.Local.Helpers.BgmPlayer;
                     // 짧은 타이머(연출)만 — 세계지도 창의 0.5초 갱신처럼 늘 도는 느린 타이머는 기다리지 않는다. 타이머뿐 아니라 화면 프레임에 매달린 일(원본 v1.2.6 낚시 · 입방체)도 도는 중으로 본다.
-                    bool ticking = System.Windows.WpfHost.Timers.Any(t => t.IsEnabled && t.Interval.TotalMilliseconds < 400) || System.Windows.WpfHost.RenderingBusy;
+                    bool ticking = System.Windows.WpfHost.Timers.Any(t => t.IsEnabled && t.Interval.TotalMilliseconds < 400 && !BgmWatch(t)) || System.Windows.WpfHost.RenderingBusy;
                     if (ticking && quiet.ElapsedMilliseconds < Sim.Wpf.QuietMs) { Thread.Sleep(2); continue; }
                     Script.Tick();
                     if (Sim.Wpf.Idle is { } act) act(); else throw new Exception("모달이 끝나지 않는다(대본 없음)");
@@ -157,6 +160,7 @@ namespace System.Windows.Media
         public void Close() { }
         public void Pause() { }
         public TimeSpan Position { get; set; }
+        public TimeSpan Length => TimeSpan.Zero;
     }
 }
 namespace System.Media

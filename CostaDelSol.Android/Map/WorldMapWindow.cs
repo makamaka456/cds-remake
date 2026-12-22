@@ -1022,7 +1022,7 @@ public sealed partial class WorldMapWindow : Window
         // 부관 <b>자리(첫 칸)</b>만 본다 — 원본 0x004A8666 이 0x0047CC60(0) 으로 첫 자리를 묻는다. 예전에는 빈칸 아닌
         // 첫 부하를 골라, 부관 자리가 비어도 측량사·통역이 있으면 「부관을 싸우게…」를 물었다.
         string first = player.MateAt(0);
-        if (first.Length == 0 || player.MateInfoOf(first) is not { } mate) return null;
+        if (first.Length == 0 || _game.MateInfoAt(0) is not { } mate) return null;
         if (!ConfirmDialog.Ask(owner, "　부관을 싸우게 하겠습니까?", "일기토")) return null;
 
         int mine = (player.AbilityOf(Ability.Might) + 1) / TavernMenu.MateEdge
@@ -2082,6 +2082,7 @@ public sealed partial class WorldMapWindow : Window
             _game.Player.RestoreNationStatus(saved.NationStatus);
             _game.Player.RestoreBarmaidFlags(saved.GiftedBarmaids, saved.RefusedBarmaids, saved.MetBarmaids,
                                               saved.GoneBarmaids);
+            _game.Player.RestoreMetSponsors(saved.MetSponsors ?? _game.Sponsors?.MetFromNames(saved.Met ?? []) ?? []);
             _game.Player.Laps = saved.Laps ?? 0;
             _game.Player.RestorePurses(saved.Purses);
             _game.Player.RestoreHidden(saved.Hidden);
@@ -3049,7 +3050,7 @@ public sealed partial class WorldMapWindow : Window
     private bool PassGate(int city, string name, bool byLand)
     {
         int nation = _game.CityRows?.NationOf(city) ?? -1;
-        int entry = Standoff.EntryOf(_game.Player, _game.Nations, nation);
+        int entry = Standoff.GateEntryOf(_game.Player, _game.Nations, nation, _game.FlagNation);   // 후원자 나라는 연다(#141)
         bool angry = nation >= 0 && Standoff.Barred(entry, byLand);
         bool treaty = Standoff.TreatyBars(_game.Player.Date.Year, _game.FlagNation, nation);   // 계약 중이면 후원자 나라(0x005B394C)
         if (!angry && !treaty) return true;
@@ -6395,7 +6396,7 @@ public sealed partial class WorldMapWindow : Window
             // 성문으로 나섰으면 뭍에 올라 말로 걷는다 — 곡도 뭍 것으로 바뀐다.
             // 이미 뭍에 서 있으면(말로 걸어 들어온 마을이면) Land() 는 거짓을 낸다 — 그때도 걷는
             // 것이다. 예전에는 그 거짓을 그대로 받아 성문으로 나섰는데 출항 곡이 돌았다.
-            bool walking = dialog.Explored && (_host.IsOnLand || _host.Land());
+            bool walking = dialog.Explored && (_host.IsOnLand || _host.Land(city));   // 그 도시 쪽 땅에 내린다(#140)
             // 입항한 도시의 성문으로 나섰으면 함대는 항구에 있다 — 바다에 배를 안 그리고 물가 승선도 막는다.
             if (walking) _host.MooredInPort = _game.Player.FleetCity >= 0;
             _game.Bgm.Play(walking ? BgmPlayer.LandTrack : SeaTrackHere());

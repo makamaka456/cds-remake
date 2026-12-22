@@ -1812,7 +1812,8 @@ public sealed class WorldMapWindow : Window
         if (left.Count == 1) left.Add("  아직 말을 걸어 본 여급이 없다");
 
         var right = new List<string> { "만난 인물" };
-        foreach (string name in player.Met.OrderBy(n => n, StringComparer.Ordinal))
+        var sponsors = (_game.Sponsors?.Sponsors ?? []).Where(s => player.HasMetSponsor(s.Index)).Select(s => s.Name);
+        foreach (string name in player.Met.Concat(sponsors).OrderBy(n => n, StringComparer.Ordinal))
             right.Add($"  {name}");
         if (right.Count == 1) right.Add("  아직 만난 인물이 없다");
 
@@ -2817,7 +2818,7 @@ public sealed class WorldMapWindow : Window
         // 부관 <b>자리(첫 칸)</b>만 본다 — 원본 0x004A8666 이 0x0047CC60(0) 으로 첫 자리를 묻는다. 예전에는 빈칸 아닌
         // 첫 부하를 골라, 부관 자리가 비어도 측량사·통역이 있으면 「부관을 싸우게…」를 물었다.
         string first = player.MateAt(0);
-        if (first.Length == 0 || player.MateInfoOf(first) is not { } mate) return null;
+        if (first.Length == 0 || _game.MateInfoAt(0) is not { } mate) return null;
         if (!ConfirmDialog.Ask(owner, "　부관을 싸우게 하겠습니까?", "일기토")) return null;
 
         int mine = (player.AbilityOf(Ability.Might) + 1) / TavernMenu.MateEdge
@@ -3784,6 +3785,13 @@ public sealed class WorldMapWindow : Window
             title ? null : _game.Nations?.Find(player.Nation)?.Name,
             title ? null : player.FlagshipHull?.Hull.Name);
         if (!title) context["mapState"] = _beforeMenu;
+        // 육상전 부대배치 — 마지막에 지은 것과 지금 열면 지어질 것(버그 리포트 #110 · #129: 가끔 부관 기능이 빠진다)
+        if (!title) context["land"] = new Dictionary<string, string>
+        {
+            ["last"] = Engine.Land.LandRoster.LastBuilt,
+            ["now"] = Engine.Land.LandRoster.DescribeNow(player),
+            ["recent"] = string.Join("\n", Engine.Land.LandRoster.Recent),   // 최근 몇 벌 — 안 된 판이 보이게(버그 리포트 #146)
+        };
         context["keys"] = GameWindow.RecentKeys();   // 단축키가 안 먹는 까닭(버그 리포트 #78)
         if (BugReportDialog.Ask(this, BugReport.Summary(context), text => BugReport.Submit(text, context)) is not { } result) return;
         NoticeDialog.Show(this, result switch
@@ -4331,6 +4339,7 @@ public sealed class WorldMapWindow : Window
             _game.Player.RestoreNationStatus(saved.NationStatus);
             _game.Player.RestoreBarmaidFlags(saved.GiftedBarmaids, saved.RefusedBarmaids, saved.MetBarmaids,
                                               saved.GoneBarmaids);
+            _game.Player.RestoreMetSponsors(saved.MetSponsors ?? _game.Sponsors?.MetFromNames(saved.Met ?? []) ?? []);
             _game.Player.Laps = saved.Laps ?? 0;
             _game.Player.RestorePurses(saved.Purses);
             _game.Player.RestoreHidden(saved.Hidden);
@@ -5585,7 +5594,7 @@ public sealed class WorldMapWindow : Window
     private bool PassGate(int city, string name, bool byLand)
     {
         int nation = _game.CityRows?.NationOf(city) ?? -1;
-        int entry = Standoff.EntryOf(_game.Player, _game.Nations, nation);
+        int entry = Standoff.GateEntryOf(_game.Player, _game.Nations, nation, _game.FlagNation);   // 후원자 나라는 연다(#141)
         bool angry = nation >= 0 && Standoff.Barred(entry, byLand);
         bool treaty = Standoff.TreatyBars(_game.Player.Date.Year, _game.FlagNation, nation);   // 계약 중이면 후원자 나라(0x005B394C)
         if (!angry && !treaty) return true;
@@ -8931,7 +8940,7 @@ public sealed class WorldMapWindow : Window
             // 성문으로 나섰으면 뭍에 올라 말로 걷는다 — 곡도 뭍 것으로 바뀐다.
             // 이미 뭍에 서 있으면(말로 걸어 들어온 마을이면) Land() 는 거짓을 낸다 — 그때도 걷는
             // 것이다. 예전에는 그 거짓을 그대로 받아 성문으로 나섰는데 출항 곡이 돌았다.
-            bool walking = dialog.Explored && (_host.IsOnLand || _host.Land());
+            bool walking = dialog.Explored && (_host.IsOnLand || _host.Land(city));   // 그 도시 쪽 땅에 내린다(#140)
             // 입항한 도시의 성문으로 나섰으면 함대는 항구에 있다 — 바다에 배를 안 그리고 물가 승선도 막는다.
             if (walking) _host.MooredInPort = _game.Player.FleetCity >= 0;
             _game.Bgm.Play(walking ? BgmPlayer.LandTrack : SeaTrackHere());
@@ -9158,9 +9167,9 @@ public sealed class WorldMapWindow : Window
         var seated = new PatronService().LoadPatrons(Path.Combine(AppContext.BaseDirectory, "patrons.json"))
                                         .Where(p => _game.Sponsors?.FindByName(p.Name) is { } row
                                                     ? _game.Sponsors.IsSeated(row, year) : p.IsActive(year)).ToList();
-        foreach (var p in seated.Take(meet)) _game.Player.Meet(p.Name);
+        foreach (var p in seated.Take(meet)) _game.MeetPatron(p.Name);
         var byTable = seated.Skip(meet).Take(story).Select(p => _game.Sponsors?.FindByName(p.Name)?.Name ?? p.Name).ToList();
-        foreach (var name in byTable) _game.Player.Meet(name);
+        foreach (var name in byTable) _game.MeetPatron(name);
         string note = $"{year}년 자리에 있는 후원자 {seated.Count}명 중 {Math.Min(meet, seated.Count)}명을 만난 것으로 뒀다"
                       + (byTable.Count > 0 ? $" · 표 이름으로 {string.Join(", ", byTable)}" : "");
         if (city < 0)

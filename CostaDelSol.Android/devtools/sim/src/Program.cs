@@ -432,6 +432,54 @@ if (Environment.GetEnvironmentVariable("MODE") == "gallery")
         Owner = map, Title = "빠른 메뉴 탭", Background = GameUi.Back, SizeToContent = System.Windows.SizeToContent.WidthAndHeight,
         Content = (System.Windows.FrameworkElement)typeof(SettingsDialog).GetMethod("QuickMenuPage", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.Invoke(null, null)!,
     }.ShowDialog());
+    // 원본 v1.2.67~76 — 맡긴 배(함대정보 · 개발 「도크」 탭) · 부하 창 중단 · 시나리오 보관 · 새 후원자 · 기능 쪽지.
+    Try("맡긴배", () =>
+    {
+        var p = player();
+        while (p.Ships.Count < 3) p.Buy(CdsHelper.Support.Local.Models.Hull.All[0], price: 0);
+        Log.W($"  맡김 {p.Dock(1, 0)} {p.Dock(1, 40)} · 줄 {string.Join(" / ", FleetInfoDialog.DockedLines(p, g))}");
+        Drive.Add("맡긴 배 누르기", w => { Drive.Shot(w, "함대정보-맡긴배"); Log.W($"  누름 {Drive.Press(w, "맡긴 배")}"); });
+        Drive.Add("맡긴 배 판", w => { Drive.Shot(w, "맡긴배"); Drive.Key(w, System.Windows.Input.Key.Escape); });
+        FleetInfoDialog.Show(map, p, "", g.Items, game: g);
+        var dev = Activator.CreateInstance(typeof(DevDialog), System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance, null, [p, new DevDialog.Options()], null);
+        new System.Windows.Window
+        {
+            Owner = map, Title = "도크 탭", Background = GameUi.Back, SizeToContent = System.Windows.SizeToContent.WidthAndHeight,
+            Content = (System.Windows.FrameworkElement)typeof(DevDialog).GetMethod("DockPage", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(dev, null)!,
+        }.ShowDialog();
+        Log.W($"  버림 {p.AbandonDocked(0)} · 남음 {FleetInfoDialog.DockedLines(p, g).Count}");
+    });
+    Try("시나리오보관", () =>
+    {
+        Log.W($"  처음 {Scenarios.All.Count} · 사용자 폴더로 {Scenarios.NewGoesToUser}");
+        string zip = Path.Combine(Path.GetTempPath(), $"scn-{Guid.NewGuid():N}.zip");
+        Log.W($"  내보내기 {ScenarioPackage.Export(Scenarios.All[0] with { Id = Scenarios.NewId(), Book = "시나리오책1" }, g, zip) ?? "됨"}");
+        var got = ScenarioPackage.Import(zip, g, _ => true, _ => true);
+        Log.W($"  불러오기 {got.Scenario?.Book} · {got.Message}");
+        if (got.Scenario is { } s) Scenarios.Save(Scenarios.All.Append(s).DistinctBy(x => x.Book));
+        Log.W($"  지금 {Scenarios.All.Count} · 사용자 {Scenarios.UserScenarios.Count} · 책 자리 {(Scenarios.UserScenarios.Count > 0 ? Scenarios.UserBookPath(Scenarios.UserScenarios[0].Book) : "-")}");
+        foreach (string f in Directory.GetFiles(Scenarios.UserFolder)) Log.W($"  파일 {Path.GetFileName(f)} {new FileInfo(f).Length}");
+        foreach (string f in new[] { "_user", "_shipped", "_userBooks" }) typeof(Scenarios).GetField(f, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.SetValue(null, null);
+        Log.W($"  다시 읽음 {Scenarios.All.Count} · 사용자 {Scenarios.UserScenarios.Count}");
+        File.Delete(zip);
+    });
+    Try("새후원자", () =>
+    {
+        foreach (string name in new[] { "바부르", "후마윤" })
+        {
+            bool before = g.HasMetPatron(name); g.MeetPatron(name);
+            Log.W($"  {name} 표 {g.Sponsors?.FindByName(name)?.Index} 만남 {before}→{g.HasMetPatron(name)} 얼굴 {File.Exists(Path.Combine(AppContext.BaseDirectory, "asset/face", name == "바부르" ? "male-9014.png" : "male-9015.png"))}");
+        }
+    });
+    Try("부하중단", () =>
+    {
+        var p = player();
+        var who = CdsHelper.Game.Local.Helpers.PersonTable.Open().Find(100)!; p.SetMate(0, who.Name, who.Id); g.MateInfoAt(0);
+        Log.W($"  앞 {string.Join(",", p.MateIds)} · 부관 자료 {p.MateInfoAt(0) != null}");
+        Drive.Add("중단", w => Log.W($"  누름 {Drive.Press(w, "중단")}"));
+        MateRosterDialog.Show(map, p);
+        Log.W($"  뒤 {string.Join(",", p.MateIds)} · 부관 자료 {p.MateInfoAt(0) != null}");
+    });
     Try("모드", map.ShowModDialog);
     Try("개발", map.ShowDevDialog);
     Try("여급", map.ShowBarmaidBook);
