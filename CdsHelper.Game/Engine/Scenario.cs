@@ -238,6 +238,55 @@ public static class Scenarios
         }
     }
 
+#if ANDROID
+    /// <summary>
+    /// 다른 자리에 적혀 있던 사람의 시나리오를 지금 사용자 폴더로 들인다 — 책 파일을 먼저 베끼고 목록에 더한다. 들인 수를 돌려준다.
+    /// </summary>
+    /// <remarks>
+    /// 안드로이드에만 있는 두 자리에서 쓴다. 가) 앱을 덮어 깔면 표 폴더가 APK 것으로 다시 풀려, 0.9.2 까지 거기 적던 사람의 시나리오가
+    /// 사라졌다(<c>GameData.Load</c>). 나) 게임 도중 세이브 폴더를 바꾸면 목록은 남고 책은 옛 폴더에 있어 이야기가 안 나왔다
+    /// (<c>SaveFolder.Apply</c>). 원래 파일은 안 지운다. 이미 있는 책은 지금 폴더의 것을 그대로 둔다.
+    /// </remarks>
+    /// <param name="listPath">옛 목록 파일.</param>
+    /// <param name="bookFolder">옛 책 폴더.</param>
+    /// <param name="skipShipped">앱에 실린 시나리오의 줄을 빼고 들일지 — 옛 표 폴더의 목록에는 둘이 섞여 있다.</param>
+    /// <exception cref="IOException">베끼거나 적지 못했다 — 부른 쪽이 옛것을 남겨 두고 다음에 다시 한다.</exception>
+    public static int Adopt(string listPath, string bookFolder, bool skipShipped)
+    {
+        _user = null;   // 폴더가 바뀌었을 수 있다 — 지금 폴더의 목록을 새로 읽는다
+        _userBooks = null;
+        if (!File.Exists(listPath)) return 0;
+
+        Snapshot? old;
+        try { old = System.Text.Json.JsonSerializer.Deserialize<TableCache.Cached<Snapshot>>(File.ReadAllText(listPath))?.Data; }
+        catch (System.Text.Json.JsonException) { return 0; }
+        if (old?.Scenarios == null) return 0;
+
+        var mine = User.Scenarios.ToList();
+        int added = 0;
+        foreach (var s in old.Scenarios.Where(Sound))
+        {
+            if (mine.Any(m => m.Book == s.Book) || (skipShipped && Shipped.Scenarios.Any(m => m.Book == s.Book))) continue;
+            string file = TableCache.FileNameOf(s.Book) + ".json", from = Path.Combine(bookFolder, file), to = Path.Combine(UserFolder, file);
+            if (!File.Exists(from)) continue;   // 책이 없으면 이야기가 안 돈다 — 줄만 들이지 않는다
+            Directory.CreateDirectory(UserFolder);
+            if (!File.Exists(to)) File.Copy(from, to);
+            mine.Add(s);
+            added++;
+        }
+        if (added == 0) return 0;
+
+        var nations = (User.Nations ?? []).ToList();
+        foreach (var n in old.Nations ?? [])
+            if (nations.All(m => m.Id != n.Id) && !(skipShipped && (Shipped.Nations ?? []).Any(m => m.Id == n.Id))) nations.Add(n);
+        var next = new Snapshot(mine, nations);
+        File.WriteAllText(UserListPath, System.Text.Json.JsonSerializer.Serialize(new TableCache.Cached<Snapshot>("", next, "손으로 지음"), Pretty));
+        _user = next;
+        _userBooks = null;
+        return added;
+    }
+#endif
+
     /// <summary>두 목록이 같은지 — 칸에 배열이 있어 레코드 같음으로는 못 견준다.</summary>
     private static bool Same(List<Scenario> a, List<Scenario> b) =>
         System.Text.Json.JsonSerializer.Serialize(a) == System.Text.Json.JsonSerializer.Serialize(b);

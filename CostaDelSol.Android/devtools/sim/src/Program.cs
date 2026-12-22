@@ -463,6 +463,93 @@ if (Environment.GetEnvironmentVariable("MODE") == "gallery")
         Log.W($"  다시 읽음 {Scenarios.All.Count} · 사용자 {Scenarios.UserScenarios.Count}");
         File.Delete(zip);
     });
+    // 덮어 깔기(0.9.2 가 표 폴더에 적은 시나리오) · 세이브 폴더 바꾸기에서 사람이 만든 시나리오가 남는지.
+    Try("시나리오잇기", () =>
+    {
+        string tables = CdsHelper.Game.Local.Helpers.TableCache.Folder, was = CdsHelper.Support.Local.Helpers.UserDataFolder.Roaming;
+        string tmp = Path.Combine(Path.GetTempPath(), "cds-keep-" + Guid.NewGuid().ToString("N"));
+        string root = Path.Combine(tmp, "game"), a = Path.Combine(tmp, "a"), b = Path.Combine(tmp, "b"), t = Path.Combine(root, "exe-tables");
+        foreach (string d in new[] { t, a, b }) Directory.CreateDirectory(d);
+        string list = Path.Combine(t, "scenarios.json"), shipped = File.ReadAllText(Path.Combine(tables, "scenarios.json"));
+        var both = System.Text.Json.Nodes.JsonNode.Parse(shipped)!; var rows = both["Data"]!["Scenarios"]!.AsArray();
+        var mine = rows[0]!.DeepClone(); mine["Book"] = "시나리오책2"; mine["Title"] = "내가 만든 것"; ((System.Text.Json.Nodes.JsonObject)mine).Remove("Id"); rows.Add(mine);
+        File.WriteAllText(list, both.ToJsonString());
+        File.Copy(Path.Combine(tables, "scenario-book1.json"), Path.Combine(t, "scenario-book2.json"));
+        try
+        {
+            CdsHelper.Support.Local.Helpers.UserDataFolder.Roaming = a;
+            CostaDelSol.Droid.Game.ScenarioKeep.Stash(root); File.WriteAllText(list, shipped);   // 새 APK 가 덮었다
+            Log.W($"  덮어 깔기: 들임 {CostaDelSol.Droid.Game.ScenarioKeep.Restore(root)} · 두 번째 {CostaDelSol.Droid.Game.ScenarioKeep.Restore(root)} · 목록 {string.Join(",", Scenarios.All.Select(s => s.Title))} · 책 {CdsHelper.Game.Engine.Disev.DisevBook.PathOf("시나리오책2").Replace(tmp, "")} {File.Exists(CdsHelper.Game.Engine.Disev.DisevBook.PathOf("시나리오책2"))}");
+            CdsHelper.Support.Local.Helpers.UserDataFolder.Roaming = b;
+            Log.W($"  폴더 바꾸기: 들임 {CostaDelSol.Droid.Game.ScenarioKeep.Follow(a, b)} · 목록 {Scenarios.UserScenarios.Count} · 책 {File.Exists(Scenarios.UserBookPath("시나리오책2"))} · 옛 폴더 {File.Exists(Path.Combine(a, "scenarios", "scenario-book2.json"))}");
+            CdsHelper.Support.Local.Helpers.UserDataFolder.Roaming = a;
+            Log.W($"  되돌리기: 들임 {CostaDelSol.Droid.Game.ScenarioKeep.Follow(b, a)} · 목록 {Scenarios.UserScenarios.Count} · 책 {File.Exists(Scenarios.UserBookPath("시나리오책2"))}");
+        }
+        finally { CdsHelper.Support.Local.Helpers.UserDataFolder.Roaming = was; CostaDelSol.Droid.Game.ScenarioKeep.Follow(a, was); Directory.Delete(tmp, true); }
+    });
+    // 망명 · 해적 가담 때 맡긴 배 묻기, 도둑 알림, 부관 일기토 물음(해전 · 술집).
+    Try("맡긴배묻기", () =>
+    {
+        var bf = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Static;
+        var show = typeof(WorldMapWindow).GetMethod("ShowCityPicture", bf)!; var p = player();
+        g.Player.SetActiveStoryBook(null);
+        CityPicView Town(int city)
+        {
+            CityPicView.Active?.Close(); GameThread.Drain();
+            show.Invoke(map, [city, g.CityName(city), false, false]); GameThread.Drain();
+            return CityPicView.Active!;
+        }
+        void DockTwo(int here)
+        {
+            while (p.Ships.Count < 3) p.Buy(CdsHelper.Support.Local.Models.Hull.All[0], price: 0);
+            Log.W($"  맡김: 옛 모항 {p.Dock(1, 40)} · 이 도시 {p.Dock(1, here)}");
+        }
+        void State(string when) => Log.W($"  {when}: 나라 {p.Nation} 모항 {p.HomePort} 명성 {p.Fame} 금 {p.Gold} 맡긴 배 {string.Join(" / ", FleetInfoDialog.DockedLines(p, g))}");
+        void Answer(params string[] a) { Sim.Script.Answers.Clear(); foreach (var x in a) Sim.Script.Answers.Enqueue(x); }
+
+        // 파리 왕궁에서 망명 — 맡긴 배를 두고 가냐는 물음에 아니오 → 그대로, 예 → 옛 모항 배만 잃는다.
+        var paris = Town(14); DockTwo(14);
+        var king = typeof(CityPicView).GetMethod("PatronAt", bf)!.Invoke(paris, [2, "왕궁"]); string kingName = (string?)king?.GetType().GetProperty("Name")!.GetValue(king) ?? "";
+        p.Fame = 90000; p.SetGold(3_000_000); p.RestoreCloseness(new() { [kingName] = 100 });
+        State("망명 앞 " + kingName);
+        Answer("Y", "N"); ((ITownScreen)paris).Exile(2); GameThread.Drain(); State("두고 가기 싫다");
+        Answer("Y", "Y"); ((ITownScreen)paris).Exile(2); GameThread.Drain(); State("망명");
+        // 나소에서 해적 가담.
+        var nassau = Town(226); DockTwo(226);
+        Answer("Y", "Y", "N"); ((ITownScreen)nassau).JoinPirates(12); GameThread.Drain(); State("가담 그만둠");
+        Answer("Y", "Y", "Y"); ((ITownScreen)nassau).JoinPirates(12); GameThread.Drain(); State("가담");
+        Answer();
+
+        // 도둑 — 집착하는 후원자를 배신한 뒤 그 나라 도시에서.
+        var spy = g.Sponsors!.Sponsors.First(s => s.Nation >= 0 && s.City is >= 0 and < 226 && g.CityRows!.NationOf(s.City) == s.Nation && ((int[])typeof(PatronMenu).GetMethod("SponsorFortune", bf)!.Invoke(null, [s])!)[2] == 2);
+        var there = Town(spy.City); var ambush = typeof(CityPicView).GetMethod("Ambushed", bf)!;
+        var stored = (List<int>)typeof(CdsHelper.Support.Local.Models.Player).GetField("_stored", bf)!.GetValue(p)!;
+        foreach (var other in p.Betrayals.Select(x => x.Sponsor).ToList()) p.SettleBetrayal(other);
+        p.Betray(spy.Name, g.CityName(spy.City), p.Date.AddDays(-1));
+        foreach (int savings in new[] { 10000, 0 })
+        {
+            int hit = 0;
+            for (int i = 0; i < 40 && hit < 2; i++) { stored.Clear(); stored.AddRange([1, 2, 3, 4]); p.SetSavings(savings); if ((bool)ambush.Invoke(there, null)!) { hit++; Log.W($"  도둑 뒤: 보관 {stored.Count} 예금 {p.Savings}"); } }
+        }
+    });
+    Try("부관일기토", () =>
+    {
+        var bf = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Static;
+        var p = player();
+        // 부관 일기토 물음 — 부하 자료가 안 적힌 부관(옛 판에서 들인 사람)이라도 물어야 한다.
+        var man = CdsHelper.Game.Local.Helpers.PersonTable.Open().Find(100)!;
+        foreach (var (where, ask) in new (string, Func<object?>)[]
+        {
+            ("반란 · 해전", () => typeof(WorldMapWindow).GetMethod("SeaSendMate", bf)!.Invoke(map, [map, new GameRandom(7)])),
+            ("술집", () => typeof(TavernMenu).GetMethods(bf).First(m => m.Name == "SendMate" && m.IsStatic).Invoke(null, [map, p, g, new GameRandom(7)])),
+        })
+        {
+            var known = typeof(CdsHelper.Support.Local.Models.Player).GetFields(bf).First(f => f.FieldType.IsGenericType && f.FieldType.GetGenericArguments().LastOrDefault() == typeof(CdsHelper.Support.Local.Models.Player.MateInfo)).GetValue(p)!;
+            known.GetType().GetMethod("Clear")!.Invoke(known, null);
+            p.SetMate(0, man.Name, man.Id);
+            Log.W($"  {where}: 적어 둔 자료 {p.MateInfoOf(man.Name) != null} → 나선 사람 {(ask() is CdsHelper.Support.Local.Models.Player.MateInfo m ? m.Name : "제독")}");
+        }
+    });
     Try("새후원자", () =>
     {
         foreach (string name in new[] { "바부르", "후마윤" })

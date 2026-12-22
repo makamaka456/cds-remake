@@ -64,6 +64,7 @@ public sealed class GameData
         Unpack(context, root, progress);
         AppContext.SetData("APP_CONTEXT_BASE_DIRECTORY", root + "/");
         TableCache.FolderOverride = System.IO.Path.Combine(root, "exe-tables");
+        ScenarioKeep.Restore(root);
 
         progress("지도를 읽는 중…");
         byte[] world = File.ReadAllBytes(System.IO.Path.Combine(root, "world.cdsx"));
@@ -123,6 +124,7 @@ public sealed class GameData
         if (File.Exists(marker) && File.ReadAllText(marker) == stamp) return;
 
         Directory.CreateDirectory(root);
+        ScenarioKeep.Stash(root);   // 표 폴더를 덮어쓰기 전에, 사람이 만든 시나리오 목록을 챙긴다
         var assets = context.Assets!;
         var all = new List<(string From, string To)>();
         foreach (string name in assets.List("game") ?? [])

@@ -49,6 +49,9 @@ public static class SaveFolder
     public static void Choose(Context context, string? path) =>
         context.GetSharedPreferences(PrefsName, FileCreationMode.Private)!.Edit()!.PutString("path", path)!.Apply();
 
+    /// <summary>켠 뒤 마지막으로 건 폴더 — 바뀌면 사람이 만든 시나리오를 새 폴더로 들인다.</summary>
+    private static string? _applied;
+
     /// <summary>지금 쓸 폴더를 정해 <see cref="UserDataFolder.Roaming"/>(세이브 · 설정이 사는 곳)에 걸고 돌려준다.</summary>
     public static string Apply(Context context)
     {
@@ -60,6 +63,8 @@ public static class SaveFolder
             Directory.CreateDirectory(folder);
         }
         CdsHelper.Support.Local.Helpers.UserDataFolder.Roaming = folder;
+        ScenarioKeep.Follow(_applied, folder);
+        _applied = folder;
         return folder;
     }
 
